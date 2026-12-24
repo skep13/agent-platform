@@ -1,6 +1,7 @@
 import time
 import unittest
 
+from livehub import hub
 from members import Members
 
 
@@ -81,6 +82,18 @@ class OwnRoles(Members):
         self.round()
         self.assertIsNone(self.job(only))
         self.assertEqual(self.store.tasks(pid)[0]["status"], "done")
+
+    def test_a_model_that_only_reviews_does_not_hold_up_a_task_the_others_gave_up(self):
+        ann, reviewer = self.online("ann"), self.online("ann", second="ann-two", own_role="reviewer")
+        pid = self.project("ann", tasks=2, visibility="private")
+        tid = self.store.tasks(pid)[0]["id"]
+        self.store.set_task(tid, declined=[ann] * hub.TASK_TRIES)
+        job = {"project_id": pid, "kind": "work", "task_id": tid}
+        self.room.save_checkpoint(job, self.room.checkpoint_of(job))
+        self.round()
+        self.assertEqual(self.store.task(tid)["status"], "skipped")
+        self.assertIsNone(self.job(reviewer))
+        self.assertIsNone(self.room.checkpoint(pid, "work", tid))
 
     def test_a_research_loop_keeps_to_the_roles(self):
         for role, idea_job, check_job in (("worker", True, False), ("reviewer", False, True), ("none", False, False)):

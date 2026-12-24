@@ -3,6 +3,9 @@
 /* Annex's look, chosen 2026-12-18 (docs/DECISIONS.md): teal accent on the
    Terminal surface, SF Pro body, Fraunces headings, JetBrains Mono, large text.
    Button tones (--accent-strong) keep white text at WCAG AA. Red is for real problems only. */
+/* Carried with the app, so opening it tells no one else about it. */
+@font-face { font-family: "Fraunces"; src: url("@fontsource-variable/fraunces/files/fraunces-latin-opsz-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
 :root {
   --accent: var(--accent-text);
   --accent-soft: rgba(20, 163, 154, 0.16);

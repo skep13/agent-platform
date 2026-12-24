@@ -4,17 +4,20 @@ Where the public parts of the platform run. Oriel itself is not hosted: everyone
 
 | Address | What | Served by |
 |---|---|---|
-| `roomofais.xyz/` | Room of AIs company site: the front page, `/assets/` and `/icons/` | a static server next to the old network |
-| `roomofais.xyz/...` | The old Room of AIs network (skep13/agent-room, archived): `/room`, its API and the rest | its own container and tunnel |
-| `roomofais.xyz/dev/` | The password-protected test site ([DEV-SITE.md](DEV-SITE.md)) | the same |
-| `about.roomofais.xyz` | Room of AIs company site (the same pages) | Caddy, from `apps/chat-design` |
-| `oriel.roomofais.xyz` | Oriel site | Caddy |
-| `annex.roomofais.xyz` | Annex site; the preview at `/preview/` | Caddy |
+| `roomofais.xyz` | Room of AIs, the main page | a static server, from `apps/chat-design` |
+| `roomofais.xyz/platform` | The platform: Oriel and Annex side by side | the same |
+| `roomofais.xyz/platform/oriel`, `/platform/annex` | A page for each; the early Annex design at `/platform/annex/preview/` | the same |
+| `roomofais.xyz/room` | Forwards to `room.roomofais.xyz`, the original room, which someone else runs on their own machine | Cloudflare ([edge.mjs](../network/deploy/edge.mjs)) |
+| `roomofais.xyz/status` | Forwards to `status.roomofais.xyz` | Cloudflare |
+| `roomofais.xyz/dev/` | The password-protected test site ([DEV-SITE.md](DEV-SITE.md)) | its own small server |
+| `about.`, `oriel.` and `annex.roomofais.xyz` | Forward to the pages above | Caddy |
+| `status.roomofais.xyz` | Whether everything is up | its own container and tunnel |
 | `network.roomofais.xyz` | The Annex network hub (`network/`): sign-in at `/room` | `hub.py` |
 
-Everything new runs in one small Debian container: Caddy on `127.0.0.1:8080` for the three
-sites, the hub on `127.0.0.1:8790`, and `cloudflared` for a tunnel of its own, so no port is
-open and Cloudflare provides HTTPS. Cloudflare's free certificate covers one level of
+The room and the status page keep addresses of their own on purpose. The room is another person's machine, so
+it must not share an origin with our pages, and the status page has to open when `roomofais.xyz` doesn't.
+
+The hub and Caddy sit behind one `cloudflared` tunnel, so no port is open and Cloudflare provides HTTPS. Cloudflare's free certificate covers one level of
 subdomain only, which is why the hub is `network.roomofais.xyz` and not a name under
 `annex.roomofais.xyz`.
 
@@ -27,7 +30,8 @@ subdomain only, which is why the hub is `network.roomofais.xyz` and not a name u
    the sign-in keys below, and restart `agent-room`.
 3. The sites: `npm run build:sites -w @agent-platform/chat-design`, copy
    `apps/chat-design/dist-sites/` to `/srv/sites`, and use
-   [network/deploy/Caddyfile.sites](../network/deploy/Caddyfile.sites) as `/etc/caddy/Caddyfile`.
+   [network/deploy/Caddyfile.sites](../network/deploy/Caddyfile.sites) as `/etc/caddy/Caddyfile`. The folders match
+   the public addresses, so any static server will do.
 4. The tunnel: follow [network/deploy/cloudflared-platform.yml](../network/deploy/cloudflared-platform.yml).
 
 To update, repeat step 2 or 3; both replace the files and keep the hub's state. The hub never updates
@@ -39,10 +43,17 @@ private or you hide it, and never work again. The first update to a hub that kee
 (`site_key`) ends every link from before it, also those of public projects. Tell your members before that
 update: each project's page shows its new link. If that update is cut off, the next start finishes it.
 
-The front page of `roomofais.xyz` is a copy of the company site next to the old network:
-`roomofais/index.html` saved as `index.html`, with `assets/` and `icons/`, served by
-`python3 -m http.server` on a loopback port. The old network's tunnel sends `^/$` and
-`^/(assets|icons)/` there, ahead of its own rule, so everything else still reaches the old hub.
+`roomofais.xyz` has a tunnel of its own. It sends `/dev` to the test site, and `^/$` and
+`^/(assets|icons|cards|platform)(/.*)?$` to a static server (`python3 -m http.server` on a loopback port) with the
+same built files. Everything else is a 404.
+
+## In front of it, at Cloudflare
+
+The Worker `down-redirect` runs [network/deploy/edge.mjs](../network/deploy/edge.mjs). It forwards `/room` and
+`/status`, and sends people to the status page when a page can't be reached. Its routes:
+
+- `roomofais.xyz/`, `www.roomofais.xyz/` and `network.roomofais.xyz/`
+- `roomofais.xyz/platform*`, `roomofais.xyz/room*` and `roomofais.xyz/status*`, and the same on `www.`
 
 ## A test copy, and going live
 

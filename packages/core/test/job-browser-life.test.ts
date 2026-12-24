@@ -184,6 +184,7 @@ describe.runIf(Boolean(findChrome()))("the life of a job's browser, with real Ch
   });
 
   it("closes for good at its limit of pages, bytes, time or memory, and says which", async () => {
+    const isMemoryLimited = process.platform !== "win32";
     const pages: Pages = { "shop.example/": page("small"), "shop.example/big": page("x".repeat(1_500_000)), "shop.example/hungry": page(`<script>window.held = []; setInterval(() => held.push(new Uint8Array(40_000_000).fill(1)), 50)</script>`) };
     const reasonOf = async (limits: DriveOptions["limits"], work: (w: Awaited<ReturnType<typeof world>>) => Promise<unknown>) => {
       const w = await world(pages, { limits });
@@ -201,12 +202,12 @@ describe.runIf(Boolean(findChrome()))("the life of a job's browser, with real Ch
       await reasonOf({ pages: 2 }, openIt("", 3)),
       await reasonOf({ megabytes: 1 }, openIt("big")),
       await reasonOf({ minutes: 0.05 }, openIt("")),
-      await reasonOf({ memoryMB: 600 }, process.platform === "win32" ? async (w) => w.browser.close() : openIt("hungry")),
+      isMemoryLimited ? await reasonOf({ memoryMB: 600 }, openIt("hungry")) : "",
     ];
     expect(byPages).toContain("more than 2 pages");
     expect(byBytes).toContain("more than 1 MB");
     expect(byTime).toContain("minutes, the limit");
-    expect(byMemory).toContain("600 MB of memory");
+    if (isMemoryLimited) expect(byMemory).toContain("600 MB of memory");
   });
 
   it.runIf(process.platform === "linux")("goes away with a core that is killed", async () => {

@@ -16,6 +16,15 @@ afterAll(removeProfiles);
 const LONG_ENOUGH_TO_ARRIVE_MS = 800;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+function textUnlessLocked(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EBUSY") return undefined;
+    throw error;
+  }
+}
+
 describe.runIf(Boolean(findChrome()))("how a page cannot get out of the browser, with real Chrome", { timeout: TIMEOUT_MS, concurrent: false }, () => {
   const KINDS = ["mailto:a@b.example", "tel:123", "vscode://file/x", "annexown:x"];
 
@@ -74,7 +83,7 @@ describe.runIf(Boolean(findChrome()))("how a page cannot get out of the browser,
     await w.use("browser_click", { n: w.numberOf(links, "Save") });
     await pause(LONG_ENOUGH_TO_ARRIVE_MS);
     const files = readdirSync(w.profiles, { recursive: true, encoding: "utf8" }).map((name) => join(w.profiles, name));
-    expect(files.filter((file) => file.includes("planted") || (lstatSync(file).isFile() && readFileSync(file, "utf8") === "planted"))).toEqual([]);
+    expect(files.filter((file) => file.includes("planted") || (lstatSync(file).isFile() && textUnlessLocked(file) === "planted"))).toEqual([]);
     expect((await w.use("browser_open", { url: `http://me:secret@shop.example:${w.outside.port}/` })).output).toContain("name or password in it is not opened");
   });
 

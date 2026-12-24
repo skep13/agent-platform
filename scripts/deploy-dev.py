@@ -25,10 +25,11 @@ SKIP_NAMES = {"__pycache__", ".DS_Store", "node_modules"}
 SKIP_SUFFIXES = (".py", ".pyc")
 
 PAGES = [
-    ("roomofais/", "Room of AIs website", "The company site."),
-    ("oriel/", "Oriel website", "The personal agent, self-hosted."),
-    ("annex/", "Annex website", "The shared network."),
-    ("annex/preview/", "Annex preview", "An early design of the Annex app, on sample data."),
+    ("index.html", "Room of AIs website", "The main page."),
+    ("platform/", "Platform", "Oriel and Annex side by side."),
+    ("platform/oriel/", "Oriel website", "The personal agent, self-hosted."),
+    ("platform/annex/", "Annex website", "The shared network."),
+    ("platform/annex/preview/", "Annex preview", "An early design of the Annex app, on sample data."),
     ("docs/app-preview.html", "App walkthrough", "Click-through of the app. Sample data, older labels."),
 ]
 
@@ -60,7 +61,7 @@ def build(out: str) -> None:
         if os.path.exists(os.path.join(out, path))
     )
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    with open(os.path.join(out, "index.html"), "w", encoding="utf8") as f:
+    with open(os.path.join(out, "pages.html"), "w", encoding="utf8") as f:
         f.write(
             '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<meta name="robots" content="noindex"><title>Test site</title><style>'

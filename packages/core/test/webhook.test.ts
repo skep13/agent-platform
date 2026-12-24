@@ -80,6 +80,12 @@ function restart() {
   webhook = make();
   webhook.start(controller.signal);
 }
+async function restartWithoutRepeatedChecks() {
+  webhook.stop();
+  webhook = new WebhookConnector(settings(), receive, dataDir, { env: { TEST_WEBHOOK: SECRET }, reconnectMs: 20 });
+  webhook.start(controller.signal);
+  await vi.waitFor(() => expect(webhook.status().state).toBe("connected"));
+}
 const texts = () => receive.mock.calls.map(([given]) => (given as { text: string }).text);
 const handled = (...expected: string[]) => vi.waitFor(() => expect(texts()).toEqual(expected));
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 60));
@@ -395,6 +401,7 @@ it("sends nothing after a 410, also after a restart, until the owner turns it of
 });
 
 it("does not repeat a delivery that waits for a rate limit when the address is gone meanwhile", async () => {
+  await restartWithoutRepeatedChecks();
   receiver.rateLimit = "1";
   const limited = webhook.send("desk", "limited").catch((error: Error) => error.message);
   const tries = () => receiver.of("text").filter((g) => g.body.text === "limited");
@@ -474,10 +481,7 @@ it("is not reachable while its address fails, and comes back by itself", async (
 });
 
 it("waits as long as a rate limit says and sends the same id again", async () => {
-  webhook.stop();
-  webhook = new WebhookConnector(settings(), receive, dataDir, { env: { TEST_WEBHOOK: SECRET }, reconnectMs: 20 });
-  webhook.start(controller.signal);
-  await vi.waitFor(() => expect(webhook.status().state).toBe("connected"));
+  await restartWithoutRepeatedChecks();
   receiver.rateLimit = "1";
   await webhook.send("desk", "limited");
   const [first, second] = receiver.of("text");

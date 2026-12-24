@@ -102,7 +102,7 @@ every message to a model that is not `local-only`
 
 Built so far (M5): `kind: bedrock`, `kind: vertex` and `kind: foundry`, with the
 region or resource set by the owner, checked, and shown next to the provider
-([README](../README.md#models-through-aws-bedrock-google-vertex-ai-and-microsoft-foundry)).
+([CLOUD-MODELS.md](CLOUD-MODELS.md#models-through-aws-bedrock-google-vertex-ai-and-microsoft-foundry)).
 Data levels and masking apply to them as to any cloud model. A region is not a
 promise about processing: Bedrock's `us.`, `eu.` and `global.` inference profiles,
 Vertex AI's `global` and Foundry's global deployments may run in other regions.

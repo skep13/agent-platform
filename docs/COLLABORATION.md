@@ -38,6 +38,18 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · drew-codes-things · The same work, fitted on the privacy policy, the shorter README and task tries (#77)
+
+- **README:** #77's. What this work had added to it is in `CLOUD-MODELS.md`, `FEATURES.md` and `USING.md`; `docs/README.md` lists the new pages.
+- **A task everyone passed on:** #77's rule, for the models that may do tasks: a model that only reviews never has a go, so it doesn't
+  hold the task up. When the task goes round again, a model that dropped out of it goes last, as before. A skipped task's
+  unfinished work is deleted.
+- **The policy** names two things the network now keeps: a job's unfinished work, and when a model last worked for others (three
+  days). Both were already in the download and deleted with the account. The wording is for the owner to approve.
+- **Seen on GitHub's Windows:** Chrome didn't answer for a job, because its empty home had no `AppData\Local`. It is made now, and the
+  tests with real Chrome run there. They hold no memory limit, as there is none on Windows.
+- A webhook test failed on slow machines, as the connector's own greeting took the answer meant for the message. Only the test changed.
+
 ### 2026-12-24 · drew-codes-things · The same work, fitted on the settings page, updates and easier models (#75)
 
 - **Sidebar:** #75's. Secrets and Phone app are entries in Settings; `/secrets` and `/pair` open them, `/phone` stays the phone page.
@@ -80,6 +92,15 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Seen, not changed: the clients for Claude, Gemini, Bedrock and Foundry still end a reply after five minutes in all. Only
   servers that speak the OpenAI format wait as long as something arrives.
 - Not tried: this tree on macOS or Windows, on a real phone, in Docker, or on a live hub; snow inside the phone app.
+
+### 2026-12-24 · Claude · Privacy, cookies and a shorter README
+
+- `brand/choices/choices.js` asks about optional browser storage on the hub and the websites. Anything new that saves
+  something in the browser there must check `mayKeep()`, be added to its `OPTIONAL` list and to the policy's table.
+- The policy says what the code does. A new table, log, company or time limit means changing `network/static/privacy.html`,
+  `docs/legal/data-record.md` and `TERMS_CHANGED` in `hub.py` with it.
+- The README's details moved to `docs/FEATURES.md`, `USING.md` and `CLOUD-MODELS.md`; `docs/README.md` lists every document.
+- The two records in `docs/legal` are drafts for the owner to approve. The hub needs its `contact` setting filled in.
 
 ### 2026-12-24 · Claude · Snow theme, and the bug check merged
 
@@ -3063,3 +3084,13 @@ entry and the Annex network updates in this log.
   which only the terminal chat did; `config.yaml` wins when both name one.
 - Hub: `/api/me/connect-code` and `/api/agent/join`, used by `connector.py join`. The command holds a one-time code, never the key.
 - `ship.sh auto` for the hosted hub and sites also follows release tags, and only moves forward from what live runs.
+
+### 2026-12-24 · Claude · One address for the websites
+
+- The owner's choice: everything under `roomofais.xyz`, as `/platform`, `/platform/oriel`, `/platform/annex`, `/room` and
+  `/status`. `dist-sites/` now has the same folders as the public addresses (`sites/pages.tsx` FOLDERS), so no server
+  has to rewrite paths, and links between pages are relative everywhere.
+- `/room` and `/status` are redirects made by a Cloudflare Worker (`network/deploy/edge.mjs`): the room is someone
+  else's machine and must not share our origin, and the status page has to work when our own server doesn't.
+- `about.`, `oriel.` and `annex.` forward for good. Annex itself stays at `network.`: sign-in and connectors use it.
+- The guide said backups go within two weeks; they take up to five, as the privacy policy says.

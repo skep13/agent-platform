@@ -69,6 +69,7 @@ out.set("annex.css", `/* Built from apps/chat-design/hub/annex.css. Don't edit t
 
 const snow = resolve(here, "../../../brand/snow");
 out.set("snow.js", read(join(snow, "snow.js")));
+out.set("choices.js", read(resolve(here, "../../../brand/choices/choices.js")));
 for (const file of readdirSync(snow).filter((f) => f.endsWith(".svg"))) out.set(`snow/${file}`, read(join(snow, file)));
 
 if (!process.argv.includes("--check")) {

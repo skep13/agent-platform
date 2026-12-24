@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useShot } from "./site-parts";
 import { GLOBAL, PERSONAL } from "./brand";
 import { ExtensionMark, Icon, PersonalMark } from "./parts";
 
@@ -26,6 +27,7 @@ const Title = ({ mark, children, note }: { mark: ReactNode; children: ReactNode;
 );
 
 export function House() {
+  const shot = useShot();
   const [choice, setChoice] = useState<Choice>("ask");
   const [step, setStep] = useState(0);
   const timer = useRef(0);
@@ -105,7 +107,7 @@ export function House() {
             <div className="animate-fade-in">
               <div className="relative aspect-[16/10] overflow-hidden rounded-ui border border-line bg-raised">
                 {steps.map((s, i) => (
-                  <img key={s} src={`../assets/shots/desktop-${i + 1}.webp`} width="1280" height="800" alt={i === step ? `The desktop after: ${s}` : ""} aria-hidden={i !== step}
+                  <img key={s} src={shot(`desktop-${i + 1}`)} width="1280" height="800" alt={i === step ? `The desktop after: ${s}` : ""} aria-hidden={i !== step}
                     className={`absolute inset-0 size-full transition-opacity duration-[calc(var(--m)*300ms)] ${i <= step ? "opacity-100" : "opacity-0"}`} />
                 ))}
               </div>

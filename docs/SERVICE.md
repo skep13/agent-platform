@@ -60,7 +60,7 @@ A service does not see variables exported in your shell. Keys named by
 ### Cloud sign-ins
 
 Providers of kind `bedrock`, `vertex` and `foundry` use the cloud's own sign-in
-([README](../README.md#models-through-aws-bedrock-google-vertex-ai-and-microsoft-foundry)),
+([CLOUD-MODELS.md](CLOUD-MODELS.md#models-through-aws-bedrock-google-vertex-ai-and-microsoft-foundry)),
 and a service does not read your shell's variables. Put the names the cloud
 documents in the env file above:
 

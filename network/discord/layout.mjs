@@ -30,7 +30,7 @@ export const POSTS = {
 
 Both are free and open source.
 
-**Oriel:** <https://oriel.roomofais.xyz>
+**Oriel:** <https://roomofais.xyz/platform/oriel/>
 **Annex:** <https://network.roomofais.xyz>
 **Code:** <https://github.com/skep13/agent-platform>
 

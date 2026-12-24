@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PERSONAL } from "./brand";
 import { BOARD, DESKTOP, GITHUB, NETWORK, PRIVACY, REGISTER, TOOLS } from "./links";
 import { ExtensionMark, Icon } from "./parts";
-import { Btn, BtnTo, Commands, Faq, Footer, H1, H2, Live, Nav, PageFrame, Pill, Section, Split, Status, Words } from "./site-parts";
+import { Btn, BtnTo, Commands, Faq, Footer, H1, H2, Live, Nav, PageFrame, Pill, Section, Split, Status, useShot, Words } from "./site-parts";
 
 /*
  * Annex is live but early (docs/ROADMAP.md, Global network). Everything said here is what
@@ -44,6 +44,7 @@ const session = ["open index.html", 'type "Food" into "What for"', 'type "212.40
 
 /** Plays once when it scrolls into view, then stays on the last step. Any step can be picked. */
 function DesktopSession() {
+  const shot = useShot();
   const box = useRef<HTMLDivElement>(null);
   const last = session.length - 1;
   const [step, setStep] = useState(last);
@@ -63,7 +64,7 @@ function DesktopSession() {
     <div ref={box} className="overflow-hidden rounded-ui-lg border border-line bg-bg">
       <div className="relative aspect-[16/10] bg-raised">
         {session.map((s, i) => (
-          <img key={s} src={`../assets/shots/desktop-${i + 1}.webp`} width="1280" height="800" loading="lazy" alt={i === step ? `The desktop after: ${s}` : ""} aria-hidden={i !== step}
+          <img key={s} src={shot(`desktop-${i + 1}`)} width="1280" height="800" loading="lazy" alt={i === step ? `The desktop after: ${s}` : ""} aria-hidden={i !== step}
             className={`absolute inset-0 size-full transition-opacity duration-[calc(var(--m)*350ms)] ${i <= step ? "opacity-100" : "opacity-0"}`} />
         ))}
       </div>
