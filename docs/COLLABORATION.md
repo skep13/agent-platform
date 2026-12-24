@@ -38,6 +38,29 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · drew-codes-things · The chat apps, secrets, job browser, phone app and network work, fitted on 0.1.0
+
+- Where the release and this work had fixed the same thing, one answer is left:
+  - **A connector that lost its job** gets the same work once more, as in the release. If it asks yet again, the job goes
+    to another model with what was finished. A second connector with the same key gets the job only after the first has
+    missed two beats, and nobody gets the old turn while a search or tool runs for the job (`given_again` in `carry.py`).
+  - **An invite** is checked and used under the release's lock and the store's, so a name or password that changes at that
+    moment can't slip in between. A used one is answered with 400, as in the release.
+  - **Settings files** are written the release's way (`kept-file.ts`), and on Windows that write also waits for a program
+    that has the file open (`replace-file.ts`).
+  - **Stopping a worker** still ends every process it started, and takes macOS's refusal for a group that has just ended
+    for what it is (`process-tree.ts`).
+  - **Tokens that start with a dash:** the release's rule, which now also covers `share` with a preview's id.
+  - **A sign-in link that arrives while the page is open** reloads the page, which then signs in once (`reloadOnSignInLink`).
+    The release's own handler for it is gone: the two together reloaded in the middle of the sign-in.
+  - **The phone page's tabs** stay in one row that scrolls, as in the release.
+- A request to the hub that holds a number too large to store is refused whole with 400, also at `/api/shop`, where the
+  release answered 404. Other wrong ids there still get 404.
+- What was left of themes in `whose.py` and in the host's *Remove* dialog is gone. The new packages are 0.1.0 too.
+- Seen, not changed: the clients for Claude, Gemini, Bedrock and Foundry still end a reply after five minutes in all. Only
+  servers that speak the OpenAI format wait as long as something arrives.
+- Not tried: this tree on macOS or Windows, on a real phone, in Docker, or on a live hub; snow inside the phone app.
+
 ### 2026-12-24 · Claude · Snow theme, and the bug check merged
 
 - `brand/snow` (see `brand/README.md`) is used by the hub, the websites and Oriel. The hub's copies in `network/static`
