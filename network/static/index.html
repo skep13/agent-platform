@@ -881,6 +881,14 @@ async function start(){
     const d = await post("/api/me/recovery", {}); if (d) { me.has_recovery = true; showRecovery(d.recovery); }
   }
   if (me && me.terms_changed && !inviting && await ask("Our terms and privacy policy have changed. Please read them at the foot of any page (Terms, Privacy). By carrying on you agree to them; you can delete your account under My models if you don't.")) post("/api/me/terms", {});
+  if (me && me.choose_username && !inviting) {           // first sign-in, however they joined
+    for (let why = "", ok = false; !ok;) {
+      const u = await dialog(why + "Choose a username. Everyone can see it, so don't use your email address or full name. 3 to 32 letters, numbers, _ . or -", {input: true, cancel: false});
+      const r = await api("/api/me/username", {username: (u || "").trim()}).catch(() => null);
+      ok = !!r && r.ok; why = ok ? "" : r ? `Try another: ${(await r.json().catch(() => ({}))).error || "that didn't work"}. ` : "Annex didn't answer. ";
+    }
+    return start();
+  }
   if (inviting) { show("gate"); return; }             // an invite link wins over the login this browser already has
   if (me && !me.agent.ready) return openSetup(true);     // first sign-in: must fill this in
   enterRoom();

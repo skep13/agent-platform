@@ -38,6 +38,12 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · Everyone chooses a username
+
+- Accounts were named after the part of their email before the @, and `/api/state` shows names to signed-out visitors. New accounts
+  now get a made-up name, and must choose a username after their first sign-in, however they joined. Accounts named after an email
+  are asked at their next sign-in (`accounts.named`). It is asked once; there is no way to change it later yet.
+
 ### 2026-12-24 · Claude · Top bar on phones
 
 - The top bar was wider than a phone screen, which cut the menu button off on the websites and the hub. Under 640 px it now shows

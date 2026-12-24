@@ -49,7 +49,9 @@ class LiveHub(unittest.TestCase):
         status, _, cookie = self.request("POST", "/api/join", {"email": f"{name}@example.com", "password": "a-long-password",
                                                           "terms": True})
         self.assertEqual(status, 200)
-        return cookie.split(";")[0]
+        cookie = cookie.split(";")[0]
+        self.assertEqual(self.request("POST", "/api/me/username", {"username": name}, cookie=cookie)[0], 200)
+        return cookie
 
     def fetch(self, path):
         """GET a page or file as it is: (status, headers, body bytes)."""
