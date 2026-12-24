@@ -8,8 +8,8 @@ change between versions. Newest first.
 ### Oriel
 
 - **Pair a phone.** `annex phone`, or Phone app in the side panel, shows a one-time code that gives a phone its own
-  token, which you can end at any time. It is for the native Android and iPhone app, which is written but not yet
-  built or in the stores.
+  token, which you can end at any time. It is for the native phone app. The Android app builds, but has not
+  run on a phone yet; the iPhone app has not been built. Neither is in the stores.
 - **Secrets the agent never sees.** Store a key under a name, and say which projects may use it and where it may be
   sent. The agent sees only the name, you are asked at each use, and the value is hidden in everything that comes back.
   While one is stored, agents' commands run behind a shield that needs macOS, or Linux with bubblewrap.
@@ -36,6 +36,18 @@ change between versions. Newest first.
   `annex doctor` and the Models panel say why.
 - **Stopping Oriel** now ends a coding worker that is still running, also while Oriel is still starting. If Oriel is killed or crashes, the worker can
   carry on.
+
+### Annex
+
+- **Lend your model when it suits you.** Pick some hours a day, or a time of day, when others may use it, and choose what
+  each of your models does on your own projects.
+- **Work goes on when a model drops out.** What it finished is kept, and another model carries on from there.
+- **PDFs and pictures.** Models get the text of an uploaded PDF, and pictures if their connector says they can see.
+- **A lead model** reads the whole project before it ends and can send tasks back once.
+- **Links and sign-ins that end when they should.** A link to a project's pages stops when the project goes private or is
+  hidden. A new password ends the sign-in and setup codes made before it, and a deleted account's number is never
+  given to anyone else.
+- For hosts: an upgrade checks for free space before it starts, and *Remove* lists what goes with a login.
 
 ## 0.1.0 · 2026-12-25
 

@@ -115,7 +115,12 @@ Needs Chrome or Chromium, and a model that can use tools: the stand-in only answ
 | `browser.jobs.enabled: true` in the config, start the core again | It starts without an error |
 | `annex code "Read example.com and write its title to title.txt" --site example.com --watch` in a repository | The page on the timeline with a picture, and no question for reading it |
 | The same without `--site`, with `--browser` | A question with the whole address before the page opens |
-| Stop the job while the page is open | No Chrome of the job is left, and `~/.annex/data/job-browsers` is empty |
+| Stop the job while the page is open | No Chrome of the job is left. `~/.annex/data/job-browsers` holds no `profile-` folder; on Linux the list of fonts, `fonts`, stays |
+| With a page open in a job and no secret stored, store the first one ([above](#stored-secrets)) and let it stop what runs | The timeline says that the browser closed because a secret was stored, and the job goes on without it |
+| With a secret stored, let a job open a page that shows its value, and look at the task in the web app | No picture, and the reason in its place. The page the job reads has `[secret hidden: trial]` |
+
+Two things here are for the owner to decide, once seen: whether storing the first secret may close a job's open browser or has to
+wait for it, and whether nobody, the owner included, gets a picture of a page that holds a stored value.
 
 ## The docs site on a static host
 

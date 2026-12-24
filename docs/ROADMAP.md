@@ -416,6 +416,10 @@ real account of each.
   system's keychain on the host. Stored secrets use the service's own store for now,
   with its key beside it ([SECRETS.md](SECRETS.md#where-it-is-kept)); provider keys
   are still read from the environment.
+- Whether storing the first secret may close the open browser of a job, as it does now, or has to wait until the
+  job is done with it ([SECRETS.md](SECRETS.md#the-shield)).
+- Whether nobody gets a picture of a page that holds a stored value, as it is now, or the owner may see one in the
+  live view ([SECRETS.md](SECRETS.md#hiding-what-comes-back)).
 - Whether a cloud overseer reviewing local work is the default, or opt-in.
 - Default monthly budget for a new install.
 - How to read each subscription's remaining usage, where the provider shows
