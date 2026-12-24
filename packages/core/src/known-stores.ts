@@ -10,6 +10,7 @@ const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
 const ENTRY = /^[0-9a-f]{64}\.json$/;
 const DAMAGED = "damaged";
+const OF_ANOTHER_ACCOUNT = "EPERM";
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const entryOf = (dataDir: string): string => `${createHash("sha256").update(resolve(dataDir)).digest("hex")}.json`;
@@ -61,10 +62,12 @@ interface Unreadable {
 export interface RepairedList {
   stores: string[];
   setAside: string[];
+  stillDamaged: string[];
 }
 
+const named = ({ path, why }: Unreadable): string => `${path} (${why})`;
 const NOTHING_RUNS = (unreadable: Unreadable[]): string =>
-  `The list of secret stores cannot be read: ${unreadable.map(({ path, why }) => `${path} (${why})`).join("; ")}. A store named there could not be hidden, so no command of an agent runs until the list is repaired. Run "annex secret repair", or delete what is named here and then start each core that keeps secrets once: it puts its store back on the list.`;
+  `The list of secret stores cannot be read: ${unreadable.map(named).join("; ")}. A store named there could not be hidden, so no command of an agent runs until the list is repaired. Run "annex secret repair", or delete what is named here and then start each core that keeps secrets once: it puts its store back on the list.`;
 
 export class StoreList {
   readonly folder: string;
@@ -137,22 +140,48 @@ export class StoreList {
     return this.read().problem;
   }
 
+  private takeBackReading(): void {
+    for (const { path } of this.contents().unreadable) {
+      try {
+        if (lstatSync(path).isFile()) chmodSync(path, PRIVATE_FILE_MODE);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== OF_ANOTHER_ACCOUNT) throw e;
+      }
+    }
+  }
+
+  private putAsideWhatIsNoFolder(isKnown: (path: string) => boolean): { stores: KnownStore[]; setAside: string[] } {
+    if (!this.isThere() || lstatSync(this.folder).isDirectory()) return { stores: [], setAside: [] };
+    this.takeBackReading();
+    const { stores, unreadable } = this.contents();
+    const aside = putAside(this.folder);
+    const damaged = unreadable.filter(({ path }) => path !== this.folder && !isKnown(path)).map(({ path }) => join(aside, basename(path)));
+    return { stores, setAside: [aside, ...damaged] };
+  }
+
   repair(known: readonly KnownStore[]): RepairedList {
-    const setAside = this.isThere() && !lstatSync(this.folder).isDirectory() ? [putAside(this.folder)] : [];
+    const isKnown = (path: string): boolean => known.some(({ dataDir }) => entryOf(dataDir) === basename(path));
+    const { stores: behindALink, setAside } = this.putAsideWhatIsNoFolder(isKnown);
     this.makeFolder();
-    for (const { path } of this.contents().unreadable) if (lstatSync(path).isFile()) chmodSync(path, PRIVATE_FILE_MODE);
+    this.takeBackReading();
     const { stores, unreadable } = this.contents();
     const listed = new Set(stores.map(({ dataDir }) => entryOf(dataDir)));
+    const stillDamaged: string[] = [];
     for (const { path } of unreadable) {
-      const aside = putAside(path);
-      if (!known.some(({ dataDir }) => entryOf(dataDir) === basename(path))) setAside.push(aside);
+      try {
+        const aside = putAside(path);
+        if (!isKnown(path)) setAside.push(aside);
+      } catch (e) {
+        stillDamaged.push(named({ path, why: errorText(e) }));
+        listed.add(basename(path));
+      }
     }
-    for (const store of known) {
+    for (const store of [...behindALink, ...known]) {
       if (listed.has(entryOf(store.dataDir))) continue;
       this.add(store);
       listed.add(entryOf(store.dataDir));
     }
-    return { stores: this.contents().stores.map(({ dataDir }) => dataDir).sort(), setAside };
+    return { stores: this.contents().stores.map(({ dataDir }) => dataDir).sort(), setAside, stillDamaged };
   }
 }
 

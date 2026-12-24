@@ -253,6 +253,7 @@ export interface StoredSecret {
 export interface RepairedList {
   stores: string[];
   setAside: string[];
+  stillDamaged?: string[];
 }
 
 export interface RunningCommand {

@@ -75,6 +75,14 @@ describe("annex secret against a core", () => {
     expect(() => parse(["secret", "repair", "--tokens"])).toThrow(/--tokens does not apply/);
   });
 
+  it("says which entry of the list is still damaged, and that no command runs until it is gone", async () => {
+    const entry = "/home/x/b.json (EPERM: operation not permitted)";
+    const { out } = await cli(["secret", "repair"], "http://127.0.0.1:9", { env: { ANNEX_TOKEN: "x" }, fetch: async () => Response.json({ stores: ["/srv/kept"], setAside: [], stillDamaged: [entry] }) });
+    expect(out).toContain(entry);
+    expect(out).toContain("still cannot be read, so no command of an agent runs. It names:\n  /srv/kept");
+    expect(out).not.toContain("can be read again");
+  });
+
   it("stores nothing without a value", async () => {
     for (const extra of [{}, { readSecret: async () => "" }, { readSecret: () => Promise.reject(new Error("closed")) }]) {
       const refused = await owner(["secret", "set", "github", "--hosts", "api.github.com"], extra);

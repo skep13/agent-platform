@@ -1,19 +1,27 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jailAvailable } from "../src/jail.js";
 import type { Turn } from "../src/llm.js";
 
-const disk = vi.hoisted(() => ({ isFull: false }));
+const disk = vi.hoisted(() => ({ isFull: false, ofAnother: "", isHeld: false }));
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
   const fsyncSync = (fd: number): void => {
     if (disk.isFull) throw new Error("no space left on device");
     fs.fsyncSync(fd);
   };
-  return { ...fs, fsyncSync };
+  const refuseFor = (path: unknown): void => {
+    if (disk.ofAnother && path === disk.ofAnother) throw Object.assign(new Error(`EPERM: operation not permitted, '${disk.ofAnother}'`), { code: "EPERM" });
+  };
+  const chmodSync: typeof fs.chmodSync = (path, mode) => (refuseFor(path), fs.chmodSync(path, mode));
+  const renameSync: typeof fs.renameSync = (from, to) => {
+    if (disk.isHeld) refuseFor(from);
+    fs.renameSync(from, to);
+  };
+  return { ...fs, fsyncSync, chmodSync, renameSync };
 });
 
 const VALUE = "tok_4Zt9QmX27vLpRb81";
@@ -256,7 +264,7 @@ describe("a list that cannot be read", () => {
     damage();
     expect(core.commandsNeedShield()).toBe(true);
     expect(store.listProblem).toContain("annex secret repair");
-    expect(store.repairList()).toEqual({ stores: [join(server, "kept")], setAside: what.includes("in its place") ? [expect.stringContaining(".damaged")] : [] });
+    expect(store.repairList()).toEqual({ stores: [join(server, "kept")], stillDamaged: [], setAside: what.includes("in its place") ? [expect.stringContaining(".damaged")] : [] });
     expect(store.listProblem).toBeNull();
     const other = await terminal();
     expect(other.isKeptFromCommands(join(server, "kept", "secrets", "key"))).toBe(true);
@@ -266,7 +274,7 @@ describe("a list that cannot be read", () => {
     await storeOne();
     chmodSync(entry(), 0);
     const core = await terminal();
-    expect(core.openStore(join(home, "third")).repairList()).toEqual({ stores: [join(server, "kept")], setAside: [] });
+    expect(core.openStore(join(home, "third")).repairList()).toEqual({ stores: [join(server, "kept")], setAside: [], stillDamaged: [] });
     expect(core.storeListProblem()).toBeNull();
   });
 
@@ -281,6 +289,48 @@ describe("a list that cannot be read", () => {
     expect(setAside).toHaveLength(1);
     expect(readFileSync(setAside[0]!, "utf8")).toHaveLength(20);
     expect(core.storeListProblem()).toBeNull();
+  });
+
+  const listTwo = async (): Promise<string> => {
+    await storeOne();
+    const first = entry();
+    (await freshProgram()).openStore(join(home, "second")).set("shop-api", BODY);
+    return first;
+  };
+
+  it("keeps the stores that can still be read when the list is a link with a damaged entry", async () => {
+    const damaged = basename(await listTwo());
+    renameSync(entries(), join(home, "elsewhere"));
+    symlinkSync(join(home, "elsewhere"), entries());
+    writeFileSync(join(home, "elsewhere", damaged), "{");
+    const core = await terminal();
+    const { stores, setAside, stillDamaged } = core.openStore(join(home, "third")).repairList();
+    expect(stores).toEqual([join(home, "second")]);
+    expect(setAside).toEqual([expect.stringMatching(/secret-stores\.[^/]+\.damaged$/), join(setAside[0]!, damaged)]);
+    expect(readFileSync(setAside[1]!, "utf8")).toBe("{");
+    expect(stillDamaged).toEqual([]);
+    expect(lstatSync(entries()).isDirectory()).toBe(true);
+    expect(core.storeListProblem()).toBeNull();
+    expect(core.isKeptFromCommands(join(home, "second", "secrets", "key"))).toBe(true);
+  });
+
+  it.each([false, true])("names an entry of another account and goes on with the rest (it cannot be moved either: %s)", async (isHeld) => {
+    const ofAnother = await listTwo();
+    writeFileSync(ofAnother, "{");
+    const cut = join(entries(), `${"a".repeat(64)}.json`);
+    put(cut, "{");
+    const core = await terminal();
+    Object.assign(disk, { ofAnother, isHeld });
+    try {
+      const { stores, setAside, stillDamaged } = core.openStore(join(home, "third")).repairList();
+      expect(stores).toEqual([join(home, "second")]);
+      expect(setAside.map((path) => path.split(".json")[0]).sort()).toEqual([cut, ...(isHeld ? [] : [ofAnother])].map((path) => path.split(".json")[0]).sort());
+      expect(stillDamaged).toEqual(isHeld ? [expect.stringMatching(/\.json \(EPERM/)] : []);
+      if (isHeld) expect(stillDamaged[0]).toContain(ofAnother);
+      expect(core.storeListProblem() === null).toBe(!isHeld);
+    } finally {
+      Object.assign(disk, { ofAnother: "", isHeld: false });
+    }
   });
 
   it("is rebuilt by nobody but the owner", async () => {

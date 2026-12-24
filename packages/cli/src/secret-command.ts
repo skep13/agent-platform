@@ -63,10 +63,12 @@ async function store(client: Client, name: string, settings: Parameters<Client["
   }
 }
 
-function whatWasRepaired({ stores, setAside }: RepairedList): string {
-  const kept = stores.length ? `The list can be read again. It names:\n${stores.map((store) => `  ${store}`).join("\n")}` : "The list can be read again. It names no store.";
+function whatWasRepaired({ stores, setAside, stillDamaged = [] }: RepairedList): string {
+  const outcome = stillDamaged.length ? "The list still cannot be read, so no command of an agent runs." : "The list can be read again.";
+  const kept = stores.length ? `${outcome} It names:\n${stores.map((store) => `  ${store}`).join("\n")}` : `${outcome} It names no store.`;
+  const stuck = stillDamaged.length ? `\nThis could not be read or moved. It may belong to another account. Delete it as that account or as root, then run this again:\n${stillDamaged.map((entry) => `  ${entry}`).join("\n")}` : "";
   const lost = setAside.length ? `\nThis could not be read and was set aside:\n${setAside.map((path) => `  ${path}`).join("\n")}\nA store that only it named is NOT hidden from agents now. Before an agent works again, start every other core that keeps secrets once: it puts its store back on the list.` : "";
-  return printable(`${kept}${lost}`);
+  return printable(`${kept}${stuck}${lost}`);
 }
 
 export async function secretCommand(client: Client, command: SecretCommand, print: Print, json: boolean, readSecret?: Ask, ask?: Ask): Promise<void> {
