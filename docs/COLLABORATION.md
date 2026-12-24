@@ -45,6 +45,10 @@ changes that touch the same files should be done one at a time, not in parallel.
   a new full-page background needs a line there or it hides the snow.
 - The switch is `<button data-snow>` in plain pages and `window.setSnow` in React.
 - The bug-check branch is merged. Its reply-gap fix moved to `packages/agents`, where the loop lives now.
+- Version 0.1.0 everywhere. `@hono/node-server` stays at 1.19.19 on purpose: `npm audit fix` goes down to 1.19.9, which has
+  worse holes. What is reported for 1.19.19 is in `serveStatic`, which we don't use.
+- New `termius-servers` skill. Termius has no public interface, so it works from `~/.ssh/config`, which Termius imports.
+  Not in Annex's tool shop: tools there have no network, and must not reach a member's servers.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 

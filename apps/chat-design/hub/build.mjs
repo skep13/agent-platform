@@ -63,8 +63,8 @@ if (!process.argv.includes("--check")) for (const [file, text] of out) writeFile
 const source = join(here, "annex.css");
 const tailwind = await compile(read(source), { base: here, from: source, onDependency() {} });
 const scanner = new Scanner({ sources: tailwind.sources });
-const css = optimize(tailwind.build(scanner.scan()), { minify: true }).code.trim().replace(/url\("?((?:flakes-)?(?:far-)?(?:dark|light)\.svg)"?\)/g, "url(/snow/$1)");
-if (css.split("url(/snow/").length !== 7) throw new Error("annex.css: the six snow pictures are not all there");
+const css = optimize(tailwind.build(scanner.scan()), { minify: true }).code.trim().replace(/url\("?(flakes-(?:far-)?(?:dark|light)\.svg)"?\)/g, "url(/snow/$1)");
+if (css.split("url(/snow/").length !== 5) throw new Error("annex.css: the four snow pictures are not all there");
 out.set("annex.css", `/* Built from apps/chat-design/hub/annex.css. Don't edit this file: see that one. */\n${css}\n`);
 
 const snow = resolve(here, "../../../brand/snow");

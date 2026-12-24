@@ -1,14 +1,15 @@
 # Changelog
 
-What changed for people who use Oriel or Annex. The project is pre-1.0 and has no numbered releases
-yet: `main` is the version to run. Newest first.
+What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
+change between versions. Newest first.
 
-## Unreleased
+## 0.1.0 · 2026-12-25
+
+The first release.
 
 - **A rounder look** for the websites, Annex and Oriel: round buttons, softer cards, and filled surfaces in place of
   outlines.
-- **Snow** on the websites, Annex and Oriel: a pine wood and falling flakes behind the page, in dark and light. It comes on
-  by itself from December to February. Turn it on or off with **Snow** in the menu or at the foot of a page; the choice
+- **Snow** on the websites, Annex and Oriel: flakes fall behind the page, in dark and light. It comes on by itself from December to February. Turn it on or off with **Snow** in the menu or at the foot of a page; the choice
   stays in that browser. It holds still if your system asks for less motion.
 - The sites, the sign-up page and the terms now say plainly that everything is free.
 
@@ -17,6 +18,8 @@ yet: `main` is the version to run. Newest first.
 - **Choose where a new chat works** beside the message box: your shared files, or a project it can edit. Before, that
   needed the `/code` command.
 - A chat that is waiting for the model says so, and for how long.
+- **termius-servers** in the skills store: Oriel lists your SSH servers and runs commands on them, asking first. Termius
+  can import the same list.
 - **Libraries.** The model list, the router and the agent loop are packages you can use in your own project, each with
   a README and an example. They are in the repository, not on npm yet.
 - **Type while it works** in both terminal chats: messages reach the model before its next step, and `/stop` acts at once.

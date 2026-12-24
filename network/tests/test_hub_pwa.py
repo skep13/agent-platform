@@ -63,7 +63,7 @@ class InstallableApp(LiveHub):
                 self.assertEqual((st, h["content-type"]), (200, "font/woff2"))
                 self.assertTrue(data.startswith(b"wOF2"))
         pictures = set(re.findall(r"url\((/snow/[^)]+)\)", css.decode()))
-        self.assertEqual(len(pictures), 6)
+        self.assertEqual(len(pictures), 4)
         for picture in pictures:
             with self.subTest(picture=picture):
                 st, h, data = self.fetch(picture)

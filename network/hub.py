@@ -2805,7 +2805,7 @@ PWA_FILES = {                                  # served as they are; nothing in 
     "/annex.css": ("annex.css", "text/css; charset=utf-8"),
     "/snow.js": ("snow.js", "text/javascript; charset=utf-8"),
     **{f"/snow/{n}.svg": (f"snow/{n}.svg", "image/svg+xml")
-       for n in ("dark", "light", "flakes-dark", "flakes-light", "flakes-far-dark", "flakes-far-light")},
+       for n in ("flakes-dark", "flakes-light", "flakes-far-dark", "flakes-far-light")},
     "/fonts/fraunces.woff2": ("fonts/fraunces.woff2", "font/woff2"),
     "/fonts/jetbrains-mono.woff2": ("fonts/jetbrains-mono.woff2", "font/woff2"),
     "/icons/annex.svg": ("icons/annex.svg", "image/svg+xml"),
