@@ -52,7 +52,7 @@ The Worker `down-redirect` runs [network/deploy/edge.mjs](../network/deploy/edge
 `/status`, and sends people to the maintenance page when a page can't be reached. Its routes:
 
 - `roomofais.xyz/`, `www.roomofais.xyz/` and `network.roomofais.xyz/`
-- Annex's pages, not its API: `/room`, `/board`, `/tools`, `/desktop` and `/help` on `network.roomofais.xyz`
+- `network.roomofais.xyz/room*`, where people sign in to Annex. Leave its API out: Cloudflare's free plan allows 100,000 requests a day
 - `roomofais.xyz/platform*`, `roomofais.xyz/room*` and `roomofais.xyz/status*`, and the same on `www.`
 
 ## A test copy, and going live
