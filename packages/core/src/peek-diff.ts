@@ -1,8 +1,8 @@
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { holdGitIn, NO_DIFF_PROGRAMS, runHardenedGit } from "./git-hardening.js";
-import { pinnedTo, refuseRepositoriesAnnexDidNotMake, type DiffResult, type Sandbox } from "./sandbox.js";
+import { pinnedTo, refuseRepositoriesAnnexDidNotMake, STAGE_CHANGES, type DiffResult, type Sandbox } from "./sandbox.js";
 
 const MAX_PATCH_CHARS = 200_000;
 const COMMIT_SHA = /^[0-9a-f]{7,64}$/;
@@ -28,8 +28,13 @@ async function peekHeld(sandbox: Sandbox, since: string): Promise<DiffResult> {
   const scratch = mkdtempSync(join(tmpdir(), "annex-peek-"));
   const index = join(scratch, "index");
   try {
-    if (existsSync(realIndex)) copyFileSync(realIndex, index);
-    await gitWithIndex(sandbox, ["add", "-A"], index);
+    if (existsSync(realIndex)) {
+      copyFileSync(realIndex, index);
+      // git looks twice at files changed around the time its index was written, so the copy keeps that time.
+      const { atime, mtime } = statSync(realIndex);
+      utimesSync(index, atime, mtime);
+    }
+    await gitWithIndex(sandbox, STAGE_CHANGES, index);
     const names = await gitWithIndex(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-status", since], index);
     const patch = await gitWithIndex(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--no-color", since], index);
     const files = names

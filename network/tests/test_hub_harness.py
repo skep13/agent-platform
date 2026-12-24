@@ -99,6 +99,20 @@ class Working(LiveHub):
         self.assertEqual(self.file(), APP.replace("w + h", "w * h"))
         self.assertEqual((self.task()["status"], self.task()["note"]), ("review", "Fixed."))
 
+    def test_work_lost_by_a_restarted_connector_is_given_again_once(self):
+        self.addCleanup(setattr, hub, "POLL_WAIT", hub.POLL_WAIT)
+        hub.POLL_WAIT = 0.05
+        me = self.agent["id"]
+        self.room.inbox.pop(me, None)
+        self.room.jobs[me] = self.job
+        self.room.inbox.setdefault(me, hub.queue.Queue()).put(self.job["turn"])
+        self.assertEqual(self.room.poll(self.agent)["id"], "t")         # picked up, then the connector goes away
+        self.job["deadline"] = time.time() + 5
+        self.assertEqual(self.room.poll(self.agent)["id"], "t")         # it is back, with nothing to do
+        self.assertGreater(self.job["deadline"], time.time() + 60)      # and has the full time again
+        self.assertIsNone(self.room.poll(self.agent))                   # but a job that keeps getting lost goes to someone else
+        self.assertTrue(self.room.answer(self.agent, "t", "Fixed.", False))
+
     def test_an_edit_full_of_spaces_is_answered_at_once(self):
         t0 = time.process_time()
         self.say("[edit path=app.py][old]" + " " * 20_000 + "[/edit]")

@@ -71,6 +71,7 @@
 .code:hover button, .code button:focus-visible { opacity: 1; }
 .code pre { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; overflow: auto; }
 .note { color: var(--orange); font-size: 0.8125rem; margin: 10px 0 10px 36px; }
+.note.good { color: var(--dim); }
 
 .tool { margin: 4px 0 4px 36px; border-radius: var(--r); background: var(--panel); font-size: 0.8125rem; overflow: hidden; }
 div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }

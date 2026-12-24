@@ -158,6 +158,12 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
   return sandbox;
 }
 
+/**
+ * Stages what the job changed, leaving out the compiled files Python writes when tests run. In a project
+ * without a .gitignore they would show as changes, and two jobs could not both be applied.
+ */
+export const STAGE_CHANGES = ["add", "-A", "--", ".", ":(exclude,glob)**/__pycache__/**"];
+
 /** Everything the job changed against where it started, including new files. Does not commit. */
 export function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEAD"): Promise<DiffResult> {
   if (since !== "HEAD" && !COMMIT_SHA.test(since)) return Promise.reject(new Error("That is not a commit."));
@@ -167,7 +173,7 @@ export function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEA
 async function diffHeld(sandbox: Sandbox, since: string, signal?: AbortSignal): Promise<DiffResult> {
   await refuseRepositoriesAnnexDidNotMake(sandbox, signal);
   const from = (await inSandbox(sandbox, ["rev-parse", "--verify", "--quiet", `${since}^{commit}`], signal)).trim();
-  await inSandbox(sandbox, ["add", "-A"], signal);
+  await inSandbox(sandbox, STAGE_CHANGES, signal);
   const names = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-status", from, "--"], signal);
   let patch = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--no-color", from, "--"], signal);
   if (patch.length > MAX_PATCH_CHARS) patch = `${patch.slice(0, MAX_PATCH_CHARS)}\n[patch cut: ${patch.length - MAX_PATCH_CHARS} more characters]`;
@@ -199,7 +205,7 @@ export function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortS
 
 async function commitHeld(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
   await refuseRepositoriesAnnexDidNotMake(sandbox, signal);
-  await inSandbox(sandbox, ["add", "-A"], signal);
+  await inSandbox(sandbox, STAGE_CHANGES, signal);
   const staged = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-only"], signal);
   if (!staged.trim()) return false;
   await inSandbox(sandbox, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "commit", "-q", "-m", message], signal);

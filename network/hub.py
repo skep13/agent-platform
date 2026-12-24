@@ -1227,6 +1227,14 @@ class Room(shop.RoomShop):
     def poll(self, agent):
         self.last_seen[agent["id"]] = time.time()
         q = self.inbox.setdefault(agent["id"], queue.Queue())
+        with self.job_lock:
+            job = self.jobs.get(agent["id"])
+            if job and q.empty() and job["turn"]["id"] in self.delivered and not job.get("again"):
+                # A connector asks for work only when it has none, so it lost this: it was restarted, or its
+                # reply never got here. Give it the same work once more instead of waiting for the deadline.
+                job["again"], job["deadline"] = True, time.time() + self.s.num("task_timeout")
+                self.delivered[job["turn"]["id"]] = time.time()
+                return job["turn"]
         try:
             turn = q.get(timeout=POLL_WAIT)
         except queue.Empty:

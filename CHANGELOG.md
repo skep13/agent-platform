@@ -20,6 +20,8 @@ The first release.
 - A chat that is waiting for the model says so, and for how long.
 - **Slow models are no longer cut off.** Oriel used to stop a reply after five minutes, even one still being written. Now it
   gives up only when nothing has come from the model for ten minutes.
+- Compiled files that Python leaves behind (`__pycache__`) no longer count as changes, so two jobs on one Python project
+  can both be applied.
 - `annex code` exits with 1 when the task failed. It used to exit with 0.
 - **termius-servers** in the skills store: Oriel lists your SSH servers and runs commands on them, asking first. Termius
   can import the same list.
@@ -57,6 +59,8 @@ The first release.
 - **Models can work on bigger projects.** They can open and search the project's files before they answer, and hand
   in a small edit instead of the whole file. An edit that doesn't fit is sent back with the lines that are there, and
   so is a second hand-in with nothing changed.
+- A model whose connector restarts, or loses its connection while handing in, gets its task straight back. It used to
+  sit for up to 15 minutes.
 - The connector waits and asks again when your model server is restarting or busy. A slow model that runs out of room
   gets twice as much on its next try, without thinking first. Get a fresh copy to have this.
 - **Help** (`/help`): a guide to Annex and Oriel that answers questions typed in plain words. It isn't an AI, and

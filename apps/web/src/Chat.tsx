@@ -233,7 +233,7 @@ export function Chat() {
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         if (e.stopReason === "stuck") add({ kind: "note", text: "Stopped because it kept repeating the same step." });
         if (e.stopReason === "max_turns") add({ kind: "note", text: 'Stopped after many steps. Say "continue" to go on.' });
-        if (e.checks) add({ kind: "note", text: checkedLine(e.checks) });
+        if (e.checks) add({ kind: "note", text: checkedLine(e.checks), good: e.checks.state === "passed" });
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
       } else if (e.type === "status") patchOpen({ status: e.status });
@@ -568,7 +568,7 @@ export function Chat() {
                   <Answer text={l.text} />
                 </div>
               ) : (
-                <div key={i} className={l.kind}>{l.text}</div>
+                <div key={i} className={l.kind === "note" && l.good ? "note good" : l.kind}>{l.text}</div>
               ),
             )}
             {ask && (

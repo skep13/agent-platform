@@ -16,7 +16,7 @@ export interface Summary {
   todos: { text: string; status: string }[];
   contextPct: number;
 }
-export type Line = { kind: "you" | "agent" | "note" } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
+export type Line = { kind: "you" | "agent" | "note"; good?: boolean } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
 export type Checks = { state: "passed" | "failed" | "not_run" | "unknown"; command?: string; was?: "passed" | "failed"; after?: string };
 export type Ask = { id: string; command: string; reason: string };
 export type SharedFile = { name: string; size: number };
