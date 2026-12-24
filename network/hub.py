@@ -146,6 +146,8 @@ ONLINE_SECONDS = 45
 CONNECTED_SECONDS = 600
 CLEAR_VOTE_SECONDS = 1800
 BENCH_ONLINE = 45            # a test bench that hasn't polled for this long is offline
+TASK_TRIES = 3               # goes each model online gets at a task before it is skipped
+TASK_RETRY_WAIT = 60         # seconds (times the goes so far) before a task everyone passed on is offered again
 BENCH_WAIT = 120             # a run nobody picks up in this long is skipped (task goes to review untested)
 BENCH_RUN_MAX = 300          # a run that hasn't reported back in this long failed on the bench's side
 BENCH_LIVE_CHARS = 20000     # live output kept in memory for people who open the page mid-run
@@ -2106,6 +2108,16 @@ class Room(shop.RoomShop):
             if t["status"] != "todo" or (t["after"] and t["after"] not in finished):
                 continue
             cands = [a for a in idle if a["id"] not in t["declined"]]
+            able = [a for a in online_ready if self.may_work_on(a, p, "shared")]
+            tries = min((t["declined"].count(a["id"]) for a in able), default=0)
+            if tries >= TASK_TRIES:                  # everyone here has had their goes: don't hold the project up
+                self.s.set_task(t["id"], status="skipped", note=f"skipped: no model managed it in {tries} tries")
+                self.post("system", "room", f"Task {t['seq']} was skipped: every model online tried it {tries} times and "
+                                            f"none managed it: {t['title']}", about=p["id"])
+                self.project_event()
+                continue
+            if tries and now - (t["updated"] or 0) > tries * TASK_RETRY_WAIT:   # all of them passed once: go round again
+                cands = [a for a in idle if t["declined"].count(a["id"]) == tries]
             if t["review"] and any(a["id"] == t["assignee"] for a in cands):
                 a = next(a for a in cands if a["id"] == t["assignee"])   # fixes go back to whoever wrote it
             else:

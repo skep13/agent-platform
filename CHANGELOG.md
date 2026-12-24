@@ -14,6 +14,8 @@ The first release.
   browser. It holds still if your system asks for less motion.
 - **You choose what is saved in your browser.** Accept or decline once for all our sites, and change it with **Cookies** at
   the foot of a page. Nothing optional is saved until you accept.
+- **A project no longer waits for ever** when every model has handed a task back. They get two more goes each, then the task
+  is skipped and you're told.
 - **A clearer privacy policy and terms:** what is kept, why and for how long, which companies help, and how to object,
   complain, or report illegal content.
 - Oriel carries its own fonts, so opening it no longer contacts Google.
