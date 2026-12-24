@@ -6,12 +6,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { jailAvailable } from "../src/jail.js";
 import type { Turn } from "../src/llm.js";
 
-const disk = vi.hoisted(() => ({ isFull: false, ofAnother: "", isHeld: false }));
+const disk = vi.hoisted(() => ({ isFull: false, ofAnother: "", isHeld: false, foldersSynced: [] as string[][] }));
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
   const fsyncSync = (fd: number): void => {
     if (disk.isFull) throw new Error("no space left on device");
     fs.fsyncSync(fd);
+    if (process.platform === "linux" && fs.fstatSync(fd).isDirectory()) disk.foldersSynced.push(fs.readdirSync(`/proc/self/fd/${fd}`));
   };
   const refuseFor = (path: unknown): void => {
     if (disk.ofAnother && path === disk.ofAnother) throw Object.assign(new Error(`EPERM: operation not permitted, '${disk.ofAnother}'`), { code: "EPERM" });
@@ -331,6 +332,35 @@ describe("a list that cannot be read", () => {
     } finally {
       Object.assign(disk, { ofAnother: "", isHeld: false });
     }
+  });
+
+  it("puts no data folder on the list that holds no secret", async () => {
+    put(join(home, ".annex", "data", "owner-token"), "owner");
+    put(entries(), "x");
+    const core = await terminal();
+    expect(core.openStore(join(home, "third")).repairList().stores).toEqual([]);
+  });
+
+  it.runIf(process.platform === "linux")("is safe from a power cut once a secret is stored: the folder is synced with the entry in it", async () => {
+    disk.foldersSynced.length = 0;
+    await storeOne();
+    expect(disk.foldersSynced).toContainEqual([basename(entry())]);
+  });
+
+  it.runIf(jailAvailable())("stops the check of a skill, and says so in its result", async () => {
+    await storeOne();
+    cutOff();
+    await terminal();
+    const { runStoreCheck } = await import("../src/skill-store.js");
+    const skills = join(home, "skills-to-check");
+    put(join(skills, "look", "SKILL.md"), "---\nname: look\ndescription: Looks at a file.\n---\n\nLook.\n");
+    put(join(skills, "look", "check.sh"), "exit 0\n");
+    const [temporary, temporaryBefore] = [join(home, "tmp"), process.env.TMPDIR];
+    mkdirSync(temporary);
+    vi.stubEnv("TMPDIR", temporary);
+    expect(await runStoreCheck(skills, join(home, "skills-home"), "look")).toMatchObject({ status: "error", exitCode: null, output: expect.stringContaining("annex secret repair") });
+    expect(readdirSync(temporary)).toEqual([]);
+    vi.stubEnv("TMPDIR", temporaryBefore);
   });
 
   it("is rebuilt by nobody but the owner", async () => {
