@@ -309,6 +309,11 @@ daemon, run `sudo bash scripts/move-core-to-agent.sh --undo` first.
 | Service | `/Library/LaunchDaemons/ai.annex.core.plist`: `UserName` and `GroupName` `_annex`, `RunAtLoad`, `KeepAlive` after a failed exit, a 10 second throttle, `Umask` 7, logs in `/var/log/annex/annex.log`. `/var/log/annex` is root-owned, mode 0755, and only `annex.log` belongs to `_annex`, so the account cannot plant a link where launchd opens the log. Install clears `uchg` and `uappnd` on the old log, moves it to `annex.log.1`, and puts a new file made under a fresh name in its place, rather than changing or truncating the old file. The folder's access list is cleared. Purge clears `uchg` and `uappnd` before it removes the folder. The job is enabled before it is loaded. The install script sets `PATH` to `/usr/bin:/bin:/usr/sbin:/sbin` first, so it never runs tools from your own PATH as root |
 | Token | Once the core answers, a copy of its owner token goes to `~/.config/annex/owner-token` (yours, 0600) |
 
+Point `tasks.workspace` at a repository in `/Users/Shared/annex/work` and run
+install again: the service cannot open your home folder (macOS makes it
+closed to other accounts), so chats and coding jobs cannot use a repository
+there.
+
 Install marks what it made with `/etc/annex/.annex-install`. An existing
 `_annex` account or group, `/var/lib/annex`, `/etc/annex` or `/var/log/annex`
 without that mark stops install; `--force` takes them over. It is safe to run again: that refreshes the
