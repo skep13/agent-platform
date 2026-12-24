@@ -15,6 +15,11 @@ const shown: FormSend = withoutSecrets({
 const BODY = "note=a%0D%0Ab+c&p=hunter2";
 const sent = (over: Partial<SendingRequest> = {}): SendingRequest => ({ method: "POST", address: ADDRESS, type: FORM_TYPE, headers: [], hasCookies: false, body: BODY, digest: digestOf(over.body ?? BODY), ...over });
 
+const workMsSince = (before: NodeJS.CpuUsage): number => {
+  const { user, system } = process.cpuUsage(before);
+  return (user + system) / 1_000;
+};
+
 describe("the form the owner was shown", () => {
   it("keeps no password, only a digest that says nothing about it", () => {
     expect(JSON.stringify(shown)).not.toContain("hunter2");
@@ -190,17 +195,17 @@ describe("a password a page was seen to hold", () => {
 
   it.each([["1,000 fields, one a longer than the other", 1_000], ["as many of them as can be told apart", 175]])("does not hold up the core with %s", (_what, count) => {
     const fields = Array.from({ length: count }, (_, i) => "a".repeat(i + 4));
-    const started = performance.now();
+    const before = process.cpuUsage();
     const shown = hiding(...fields)("a".repeat(12_000));
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(workMsSince(before)).toBeLessThan(500);
     expect(shown).toBe(count === 1_000 ? "(text, 12000 characters)" : "(a password)");
   });
 
   it("is looked for quickly in what a page makes slow on purpose", () => {
     const [spaces, percents] = [" ".repeat(60_000), "%25".repeat(20_000)];
-    const started = performance.now();
+    const before = process.cpuUsage();
     for (const [password, text] of [["a b c d", `a${spaces}`], [`${" +".repeat(30)}x y`, spaces], ["%%%%25x", percents], ["\\\"".repeat(40), "\\\"".repeat(30_000)]] as const) hiding(password)(text);
-    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(workMsSince(before)).toBeLessThan(3_000);
   });
 });
 
