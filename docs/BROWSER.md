@@ -113,7 +113,7 @@ this:
 - **A value whose name says password is hidden too**, in a question about sending
   and in an address on the timeline, also after its `#`: `pwd`, `pass`, `pw`,
   `pin`, `otp`, `code`, `secret`, `token`, `key` and names made with them, such
-  as `apiKey` or `login_code`. Whole words count, so `postcode`, `product_code`
+  as `apiKey`, `login_code`, `oauth_code` or `gift_code`. Whole words count, so `postcode`, `product_code`
   and `passengers` are shown. In a form the type of the field goes first: a
   password field is always hidden, and a choice, a tick, a date or an email
   address is not hidden for its name.

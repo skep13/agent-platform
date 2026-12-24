@@ -27,7 +27,7 @@ export const quotedFromPage = (text: unknown, maxChars = Infinity): string => JS
 
 const PASSWORD_WORD = /^(?:pin|pass|passe|pw|cvc|cvv|csc|credentials?)$|(?:pwd|passwords?|passwd|passwort|motdepasse|passord|passphrase|passcode|passkey|secrets?|token|otp|loginpw|userpw)$/;
 const PASSWORD_IN_PIECES = /pass(?:words?|wd|phrase|code|key)$/;
-const OWNER_OF_A_CODE = "2fa|access|activation|admin|api|auth|authentication|authorization|backup|client|confirm|confirmation|db|email|encryption|login|master|mfa|my|new|old|onetime|otp|pin|private|recovery|reset|root|secret|security|session|sign|signing|sms|ssh|tfa|totp|unlock|user|verification|verify|wifi";
+const OWNER_OF_A_CODE = "2fa|access|activation|admin|api|auth|authentication|authorization|backup|client|confirm|confirmation|db|device|email|encryption|gift|login|master|mfa|my|new|oauth|old|onetime|otp|pin|private|recovery|reset|root|secret|security|session|sign|signing|sms|ssh|tfa|totp|unlock|user|verification|verify|voucher|wifi";
 const CODE_IN_ONE_WORD = new RegExp(`^(?:${OWNER_OF_A_CODE})(?:codes?|keys?|pass|pin|pw)$`);
 const CODE_OWNER = new RegExp(`^(?:${OWNER_OF_A_CODE}|fa|time)$`);
 const ORDINARY_KEY = /^(?:answer|cache|foreign|group|item|map|music|order|partition|primary|public|row|song|sort)$/;
