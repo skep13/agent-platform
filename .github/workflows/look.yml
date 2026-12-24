@@ -1,0 +1,16 @@
+name: Look at the shielded browser
+on: pull_request
+permissions: { contents: read }
+jobs:
+  look:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm -w @agent-platform/registry run build && npm -w @agent-platform/router run build && npm -w @agent-platform/agents run build
+      - run: npx vitest run look/look.test.ts --disable-console-intercept
+        working-directory: packages/core
