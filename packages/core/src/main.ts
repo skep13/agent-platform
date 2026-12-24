@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
 import { jailAvailable, protectFromJail } from "./jail.js";
 import { keepStoredSecretsFromCommands, StoreList } from "./known-stores.js";
@@ -54,6 +53,9 @@ import { holdDataFolder, StorageError } from "./storage.js";
 import { watchSubscriptionSwitch } from "./subscription-switch.js";
 import { Guard, unmeteredSpendLimits } from "./guard.js";
 import type { DataView } from "./data-policy.js";
+import { addConnected, providerRoutes } from "./provider-routes.js";
+import { ProviderBook } from "./providers.js";
+import { RESTART_CODE, updateRoutes, Updates, VERSION } from "./updates.js";
 import type { ProjectMemory } from "./knowledge.js";
 import { ProjectStore } from "./projects.js";
 import { previewsFolder, PreviewStore } from "./previews.js";
@@ -65,10 +67,10 @@ import { SecretDesk } from "./secret-tools.js";
 
 let endWorkers = async (): Promise<void> => undefined;
 let closeParts = (): void => undefined;
-async function shutdown(): Promise<void> {
+async function shutdown(code = 0): Promise<void> {
   await endWorkers();
   closeParts();
-  process.exit(0);
+  process.exit(code);
 }
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown());
 const startedByApp = process.env.ANNEX_EXIT_WITH_PARENT === "1";
@@ -143,6 +145,8 @@ if (startedByApp && pageUrl(config.server.host, config.server.port) === null) {
 holdDataFolderOrExit(config.dataDir);
 const { port } = await takePortOrExit();
 
+const providerBook = new ProviderBook();
+addConnected(config.providers, providerBook);
 const registry = new Registry(config);
 endWorkers = async () => {
   if (!(await registry.subscriptions.endAll(WORKERS_END_LIMIT_MS))) console.error(`Subscription workers did not end within ${WORKERS_END_LIMIT_MS / 1000} s; a process or container of theirs may still run`);
@@ -153,7 +157,6 @@ registry.subscriptions.problems().forEach(reportWorkerProblem);
 if (path) watchSubscriptionSwitch(path, registry.subscriptions, () => console.error("Subscription workers disabled because the config could not be reloaded"), reportWorkerProblem);
 await registry.refresh();
 const slots = registry.slots();
-const version: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 // Re-check providers every minute so models that come and go are noticed.
 setInterval(() => void registry.refresh(), 60_000).unref();
@@ -324,7 +327,14 @@ if (watchers.loadProblem) console.warn(watchers.loadProblem);
 watchers.start();
 assistant?.scheduler.start();
 connectors.start(connectorController.signal);
+const updates = new Updates({
+  file: join(annexHome, "updates.json"),
+  busy: () => tasks.list().some((t) => t.status === "queued" || t.status === "running") || (chats?.list().some((c) => c.status !== "idle") ?? false) || runs.list().some((r) => r.status === "running"),
+  restart: () => void shutdown(RESTART_CODE),
+});
+if (!startedByApp) updates.start();
 closeParts = () => {
+  updates.stop();
   evals.stopAll();
   runs.stopAll();
   watchers.stop();
@@ -341,11 +351,11 @@ closeParts = () => {
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
   ...(webhook ? { webhook } : {}),
-  mounts: [guideRoutes(), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), updateRoutes(updates), providerRoutes({ providers: config.providers, registry, book: providerBook }), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: async () => [...cloudDoctorChecks(config.providers, registry.providers()), ...(await opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }))],
 });
 openApp!(app);
-console.log(banner({ name: config.brand.name, version, url: `http://${config.server.host}:${port}`, providers: registry.providers(), slots }));
+console.log(banner({ name: config.brand.name, version: VERSION, url: `http://${config.server.host}:${port}`, providers: registry.providers(), slots }));
 // One plain line a program that started the core (the desktop app) can wait for.
 if (startedByApp) console.log(`annex-ready ${pageUrl(config.server.host, port)}`);
 process.off("uncaughtException", endFailedStart);

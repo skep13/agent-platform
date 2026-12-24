@@ -3081,6 +3081,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
     model_reports = {}   # (agent id, path) -> last time its connector reported models
     handoffs = {}
     handoff_lock = threading.Lock()
+    joins = {}           # one-time code -> (agent id, expiry): `connector.py join` swaps it for its settings
     setups = {}
 
     def log_message(self, fmt, *args):
@@ -3785,7 +3786,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if p == "/api/auth/providers":              # which sign-in buttons to show
             return self.send(200, {"providers": auth.providers(), "all": auth.ALL, "mail": auth.mail_on()})
-        m = re.fullmatch(r"/auth/(google|github|sso)/(start|callback)", p)
+        m = re.fullmatch(r"/auth/(google|github|discord|sso)/(start|callback)", p)
         if m:
             return self.oauth(m.group(1), m.group(2), parse_qs(urlparse(self.path).query))
         if p == "/auth/handoff":
@@ -4028,7 +4029,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         p = urlparse(self.path).path
         if p in GONE:                                  # Annex Network: no typed messages or chat
             return self.send(404, {"error": "not here"})
-        if self.limiter.blocked(self.ip()) and p in ("/api/login", "/api/setup", "/api/invite-info", "/api/join", "/api/reset", "/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
+        if self.limiter.blocked(self.ip()) and p in ("/api/login", "/api/setup", "/api/invite-info", "/api/join", "/api/agent/join", "/api/reset", "/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
             return self.send(429, {"error": "too many attempts: try again in 15 minutes"})
         m = re.fullmatch(r"/api/projects/(\d{1,18})/uploads", p)
         if m:                                         # a file or image, sent as it is (not JSON)
@@ -4056,6 +4057,14 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.auth_post(p, b)
         if p == "/api/setup":
             return self.invite_setup(b)
+        if p == "/api/agent/join":                  # connector.py join HUB CODE: a one-time code for its settings
+            code = str(b.get("code", ""))
+            with self.handoff_lock:
+                hit = self.joins.pop(code, None) if code else None
+            if not hit or hit[1] < time.time() or not s.agent(hit[0]):
+                self.limiter.fail(self.ip())
+                return self.deny("that code has been used or has run out: get a new one on the Connect page")
+            return self.send(200, self.connector_config(hit[0]))
         if p == "/api/join":
             return self.join(b)
         if p == "/api/reset":                       # forgot password: username + recovery code
@@ -4405,7 +4414,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                          f"marked done by {who}" if act == "done" else f"cancelled by {who}")
         return self.send(200, {"ok": True})
 
-    # ---- sign-in: 2FA step, email links, Google / GitHub / SSO, linked logins
+    # ---- sign-in: 2FA step, email links, Google / GitHub / Discord / SSO, linked logins
     tickets = {}
     resent = {}                      # account id -> when a confirm-your-email link last went out
     oauth_saved = {}
@@ -4776,7 +4785,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         return name
 
     def new_account(self, who_):
-        """A first sign-in with Google, GitHub or SSO: a new account with no password.
+        """A first sign-in with Google, GitHub, Discord or SSO: a new account with no password.
         Returns the account id, or a message saying why not."""
         s = self.room.s
         if (s.get("signups") or "open") == "closed":
@@ -4785,6 +4794,17 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         want = who_["login"] or email.split("@")[0] or who_["name"].replace(" ", ".")
         acct, refusal = self.sign_up(want, "", email, bool(email and who_["email_verified"]))
         return acct or refusal[1]["error"]            # the provider buttons say continuing means agreeing
+
+    def connector_config(self, aid):
+        """A new key for this AI in a ready connector file. The key before it stops working."""
+        s = self.room.s
+        tok = s.new_agent_token(aid)
+        cfg = {"hub": self.base_url(), "token": tok, "model_url": "http://localhost:11434/v1",
+               "model": "", "model_key": "",    # filled in on the owner's computer; no model: the server's first
+               "persona": "You are a careful, capable assistant.",
+               "own_persona": False, "max_tokens": 1200, "task_max_tokens": 6000, "temperature": 0.8}
+        return {"token": tok, "config": cfg,
+                "filename": re.sub(r"[^a-z0-9]+", "-", s.agent(aid)["name"].lower()).strip("-") + "-agent.json"}
 
     def day_is_full(self):
         s = self.room.s
@@ -5022,7 +5042,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
 
     def me(self, p, b, acct):
         s, aid = self.room.s, acct["agent_id"]
-        if b.get("agent_id") is not None and p in ("/api/me/agent", "/api/me/token", "/api/me/setup", "/api/me/models"):
+        if b.get("agent_id") is not None and p in ("/api/me/agent", "/api/me/token", "/api/me/connect-code", "/api/me/setup", "/api/me/models"):
             want = tools.whole(b.get("agent_id"))
             if want not in {a["id"] for a in s.owned_agents(acct["id"])}:
                 return self.send(403, {"error": "that isn't one of your AIs"})
@@ -5139,16 +5159,23 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             self.room.broadcast("state", self.room.state())
             return self.send(200, {"ok": True, "agent": s.agent(aid)})
         if p == "/api/me/token":
-            ag = s.agent(aid)
-            if not ag:
+            if not s.agent(aid):
                 return self.send(404, {"error": NO_SUCH_AI})
-            tok = s.new_agent_token(aid)
+            return self.send(200, self.connector_config(aid))
+        if p == "/api/me/connect-code":             # the one-line way: the command holds a code, not the key
+            if not self.email_ok(acct["id"]):
+                return self.send(403, {"error": "confirm your email first: we sent you a link (My models → Email to send it again)",
+                                       "need_email": True})
+            code = secrets.token_urlsafe(12).replace("-", "x").replace("_", "y")    # never looks like an option
+            now = time.time()
+            with self.handoff_lock:
+                for c in [c for c, v in self.joins.items() if v[1] < now or v[0] == aid]:
+                    del self.joins[c]
+                self.joins[code] = (aid, now + 1800)
             hub = self.base_url()
-            cfg = {"hub": hub, "token": tok, "model_url": "http://localhost:11434/v1",
-                   "model": "", "model_key": "",    # the page fills these in on the owner's computer; no model: the server's first
-                   "persona": "You are a careful, capable assistant.",
-                   "own_persona": False, "max_tokens": 1200, "task_max_tokens": 6000, "temperature": 0.8}
-            return self.send(200, {"token": tok, "config": cfg, "filename": re.sub(r"[^a-z0-9]+", "-", ag["name"].lower()).strip("-") + "-agent.json"})
+            return self.send(200, {"code": code, "expires_in": 1800,
+                                   "sh": f"curl -fsSL {hub}/connector.py -o annex.py && python3 annex.py join {hub} {code}",
+                                   "windows": f"curl.exe -fsSL {hub}/connector.py -o annex.py; py annex.py join {hub} {code}"})
         if p == "/api/me/password":
             seen = s.login_state(acct["id"])
             if seen and seen[1] and not check_pw(str(b.get("old", "")), seen[1]):

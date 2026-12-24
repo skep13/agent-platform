@@ -39,7 +39,7 @@ esac`,
 const REAL_GIT_NPM = `[ ! -e "$FAKE_LOG.$1-fails" ] || { rm -rf node_modules packages/cli/dist; exit 1; }
 case "$1" in
   ci) rm -rf node_modules; mkdir node_modules; ln -s '${posix(YAML)}' node_modules/yaml; cp version.txt node_modules/version.txt ;;
-  run) mkdir -p packages/cli/dist; cp version.txt packages/cli/dist/main.js ;;
+  run) mkdir -p packages/cli/dist; cp version.txt packages/cli/dist/main.js; [ ! -d built-core ] || cp -R built-core packages/core/dist ;;
 esac`;
 
 function machine(changed: Record<string, string | null> = {}) {
@@ -285,6 +285,36 @@ describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
     expect(readFileSync(join(m.code, "data/keep.txt"), "utf8")).toBe("mine");
     expect(readdirSync(dirname(m.code))).toEqual(["agent-platform"]);
     expect(git(m.code, "worktree", "list").trim().split("\n")).toHaveLength(1);
+  }, 60_000);
+
+  it("with --try, puts a new version in place only when it reads your config and answers", () => {
+    const m = published();
+    const origin = join(m.top, "origin");
+    const core = (config: string, main: string) => {
+      mkdirSync(join(origin, "built-core"), { recursive: true });
+      writeFileSync(join(origin, "packages/core/package.json"), '{"type":"module"}');
+      writeFileSync(join(origin, "built-core/config.js"), `export const loadConfig = () => { ${config} };`);
+      writeFileSync(join(origin, "built-core/main.js"), main);
+    };
+    const answers = 'import { createServer } from "node:http"; import { readFileSync } from "node:fs"; const port = /port: (\\d+)/.exec(readFileSync(process.env.AGENT_PLATFORM_CONFIG, "utf8"))[1]; createServer((q, r) => r.end("ok")).listen(port, "127.0.0.1");';
+    expect(m.install("one").code).toBe(0);
+    for (const [tag, config, main, said] of [
+      ["two", "throw new Error('old setting')", answers, "cannot read"],
+      ["three", "", "console.error('broken'); process.exit(1);", "broken"],
+    ] as const) {
+      core(config, main);
+      m.release(tag);
+      const r = m.install(tag, ["--try"]);
+      expect(r.code, tag).toBe(1);
+      expect(r.out).toContain(said);
+      expect(r.out).toContain("Nothing was changed.");
+      expect(m.versions()).toEqual(["one", "one", "one"]);
+    }
+    core("", answers);
+    m.release("four");
+    expect(m.install("four", ["--try"]).out).toContain("Installed.");
+    expect(m.versions()).toEqual(["four", "four", "four"]);
+    expect(readFileSync(join(m.code, ".installed-by-install-sh"), "utf8").trim()).toBe(join(m.home, ".local/bin"));
   }, 60_000);
 
   it("refuses to update over changes made in its folder, and keeps them", () => {

@@ -146,7 +146,7 @@ export function launchdLogDir(host: ServiceHost): string {
 }
 
 export function buildSystemdUnit(host: ServiceHost, configPath: string | undefined): string {
-  const environment = configPath === undefined ? [] : [`Environment=${quoteSystemdEnvironment(`${CONFIG_ENV}=${configPath}`)}`];
+  const environment = ["Environment=ANNEX_SERVICE=1", ...(configPath === undefined ? [] : [`Environment=${quoteSystemdEnvironment(`${CONFIG_ENV}=${configPath}`)}`])];
   return [
     "[Unit]",
     `Description=${SYSTEMD_DESCRIPTION}`,
@@ -174,10 +174,15 @@ export function launchWrapperArguments(host: ServiceHost): string[] {
 
 export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | undefined): string {
   const logFile = join(launchdLogDir(host), "annex.log");
-  const environment =
-    configPath === undefined
-      ? []
-      : ["  <key>EnvironmentVariables</key>", "  <dict>", `    <key>${CONFIG_ENV}</key>`, `    <string>${escapeXml(configPath)}</string>`, "  </dict>"];
+  // Tells the core that something starts it again, so it may stop to change to a new version.
+  const environment = [
+    "  <key>EnvironmentVariables</key>",
+    "  <dict>",
+    "    <key>ANNEX_SERVICE</key>",
+    "    <string>1</string>",
+    ...(configPath === undefined ? [] : [`    <key>${CONFIG_ENV}</key>`, `    <string>${escapeXml(configPath)}</string>`]),
+    "  </dict>",
+  ];
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',

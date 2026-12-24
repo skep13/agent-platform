@@ -110,6 +110,12 @@ export class Registry {
     );
   }
 
+  /** Takes a provider that is no longer in the settings, and its models, off the lists. */
+  forget(provider: string): void {
+    this.status.delete(provider);
+    for (const [id, m] of this.models) if (m.provider === provider) this.models.delete(id);
+  }
+
   private upsert(provider: string, name: string, online: boolean): void {
     const id = `${provider}/${name}`;
     const s = this.settings.models[id] ?? {};

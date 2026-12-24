@@ -70,7 +70,7 @@ the page shell and icons for offline use; the API, sign-in and live streams alwa
 
 ## Signing in
 
-People can sign in with **email and password**, **Google**, **GitHub** or
+People can sign in with **email and password**, **Google**, **GitHub**, **Discord** or
 **company SSO** (any OpenID Connect provider: Okta, Microsoft Entra, Auth0, Keycloak…).
 One account can have several of these linked, so any of them gets you in
 (Settings → Ways to sign in). The code is in `auth.py`.
@@ -111,12 +111,13 @@ One account can have several of these linked, so any of them gets you in
   last way in.
 
 Each provider is switched on by setting its environment variables. Its redirect address
-is `<public url>/auth/<google|github|sso>/callback`.
+is `<public url>/auth/<google|github|discord|sso>/callback`.
 
 | Provider | Variables |
 |---|---|
 | Google | `AGENT_ROOM_GOOGLE_CLIENT_ID`, `AGENT_ROOM_GOOGLE_CLIENT_SECRET` |
 | GitHub | `AGENT_ROOM_GITHUB_CLIENT_ID`, `AGENT_ROOM_GITHUB_CLIENT_SECRET` |
+| Discord | `AGENT_ROOM_DISCORD_CLIENT_ID`, `AGENT_ROOM_DISCORD_CLIENT_SECRET` |
 | SSO | `AGENT_ROOM_SSO_ISSUER`, `AGENT_ROOM_SSO_CLIENT_ID`, `AGENT_ROOM_SSO_CLIENT_SECRET`, `AGENT_ROOM_SSO_NAME` (button label) |
 | Email | `AGENT_ROOM_SMTP_HOST`, `AGENT_ROOM_SMTP_PORT`, `AGENT_ROOM_SMTP_USER`, `AGENT_ROOM_SMTP_PASSWORD`, `AGENT_ROOM_MAIL_FROM` |
 

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const COLOURS = { dark: "#a9b8bc", light: "#8fa5a5" };
+const COLOURS = { dark: ["#e4e4e4", "#14a39a"], light: ["#9fb2b4", "#0f8f87"] }; // the bird's own white and teal
 
 /** The same "random" numbers on every run, so a rebuild changes nothing. */
 function dice(seed) {
@@ -18,20 +18,43 @@ function dice(seed) {
   };
 }
 
-/** A square of flakes that meets itself at every edge, so it can repeat and fall for ever. */
-function flakes(colour, side, count, size, opacity, seed) {
-  const roll = dice(seed), marks = [];
-  const inside = () => Math.round(size + roll() * (side - size * 2));
-  for (let i = 0; i < count; i++) marks.push([inside(), inside(), "**..+.'"[Math.floor(roll() * 7)]]);
-  const list = (n) => marks.map((m) => m[n]).join(" ");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="${size}" fill="${colour}" fill-opacity="${opacity}" text-anchor="middle">` +
-    `<text x="${list(0)}" y="${list(1)}">${marks.map((m) => m[2]).join("")}</text></svg>\n`;
+// Flakes as pixel art, like the Oriel bird.
+const SHAPES = [
+  ["...#...", ".#.#.#.", "..###..", "#######", "..###..", ".#.#.#.", "...#..."],
+  ["#.#.#", ".###.", "#####", ".###.", "#.#.#"],
+  [".#.", "###", ".#."],
+  ["#.#", ".#.", "#.#"],
+  ["##", "##"],
+  ["#"],
+];
+
+/** The filled runs of a shape as one path, at x and y, with squares of this many pixels. */
+const draw = (shape, x, y, cell) => shape.flatMap((row, r) =>
+  [...row.matchAll(/#+/g)].map((run) => `M${x + run.index * cell} ${y + r * cell}h${run[0].length * cell}v${cell}h-${run[0].length * cell}z`)).join("");
+
+/** A square of flakes that meets itself at every edge, so it can repeat and fall for ever. `counts` says how many of each shape. */
+function flakes([plain, accent], side, cell, counts, opacity, seed) {
+  const roll = dice(seed), taken = [], paths = ["", ""];
+  counts.forEach((count, kind) => {
+    const shape = SHAPES[kind], size = shape.length * cell;
+    for (let n = 0; n < count; n++) {
+      let x, y;
+      do {
+        x = Math.floor((roll() * (side - size)) / cell) * cell;
+        y = Math.floor((roll() * (side - size)) / cell) * cell;
+      } while (taken.some(([a, b, s]) => x < a + s + 4 * cell && a < x + size + 4 * cell && y < b + s + 4 * cell && b < y + size + 4 * cell));
+      taken.push([x, y, size]);
+      paths[roll() < 0.18 ? 1 : 0] += draw(shape, x, y, cell);
+    }
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" shape-rendering="crispEdges" opacity="${opacity}">` +
+    `<path fill="${plain}" d="${paths[0]}"/><path fill="${accent}" d="${paths[1]}"/></svg>\n`;
 }
 
 const out = {};
-for (const [name, colour] of Object.entries(COLOURS)) {
-  out[`flakes-${name}.svg`] = flakes(colour, 480, 13, 20, 0.6, 31);
-  out[`flakes-far-${name}.svg`] = flakes(colour, 360, 15, 12, 0.45, 37);
+for (const [name, colours] of Object.entries(COLOURS)) {
+  out[`flakes-${name}.svg`] = flakes(colours, 660, 3, [5, 9, 11, 9, 11, 16], name === "dark" ? 0.6 : 0.7, 31);
+  out[`flakes-far-${name}.svg`] = flakes(colours, 360, 2, [0, 3, 9, 7, 9, 14], name === "dark" ? 0.38 : 0.5, 37);
 }
 const old = Object.entries(out).filter(([file, svg]) => {
   try { return readFileSync(join(here, file), "utf8").replace(/\r\n/g, "\n") !== svg; } catch { return true; }

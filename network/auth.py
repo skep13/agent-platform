@@ -18,7 +18,7 @@ ID tokens come straight from the provider's token endpoint over HTTPS, so their 
 are checked (issuer, audience, expiry, nonce) but their signatures aren't: OpenID Connect
 Core 3.1.3.7 allows this for tokens received that way.
 """
-import base64, hashlib, hmac, json, os, secrets, smtplib, struct, sys, time, urllib.request
+import base64, hashlib, hmac, json, os, secrets, smtplib, ssl, struct, sys, time, urllib.request
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
@@ -75,7 +75,7 @@ def send_mail(to, subject, text):
     msg.set_content(text)
     try:
         with smtplib.SMTP(host, int(ENV("AGENT_ROOM_SMTP_PORT") or 587), timeout=20) as s:
-            s.starttls()
+            s.starttls(context=ssl.create_default_context())     # without one, any certificate would do
             if ENV("AGENT_ROOM_SMTP_USER"):
                 s.login(ENV("AGENT_ROOM_SMTP_USER"), ENV("AGENT_ROOM_SMTP_PASSWORD") or "")
             s.send_message(msg)
@@ -111,7 +111,7 @@ def _oidc(issuer):
     return _discovery[issuer]
 
 
-ALL = {"google": "Google", "github": "GitHub", "sso": "SSO"}
+ALL = {"google": "Google", "github": "GitHub", "discord": "Discord", "sso": "SSO"}
 
 
 def providers():
@@ -121,6 +121,8 @@ def providers():
         out["google"] = "Google"
     if ENV("AGENT_ROOM_GITHUB_CLIENT_ID"):
         out["github"] = "GitHub"
+    if ENV("AGENT_ROOM_DISCORD_CLIENT_ID"):
+        out["discord"] = "Discord"
     if ENV("AGENT_ROOM_SSO_ISSUER") and ENV("AGENT_ROOM_SSO_CLIENT_ID"):
         out["sso"] = ENV("AGENT_ROOM_SSO_NAME") or "SSO"
     return out
@@ -137,6 +139,9 @@ def _conf(p):
     if p == "github":
         return {"auth": "https://github.com/login/oauth/authorize",
                 "token": "https://github.com/login/oauth/access_token", "scope": "read:user user:email"}
+    if p == "discord":
+        return {"auth": "https://discord.com/oauth2/authorize",
+                "token": "https://discord.com/api/oauth2/token", "scope": "identify email"}
     raise KeyError(p)
 
 
@@ -150,11 +155,10 @@ def start(p, redirect_uri):
     c, (cid, _) = _conf(p), _client(p)
     state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
     q = {"client_id": cid, "redirect_uri": redirect_uri, "response_type": "code", "scope": c["scope"], "state": state}
-    if p != "github":
+    if p in ("google", "sso"):
         q["nonce"] = nonce
-    if p in ("google", "sso", "github"):          # PKCE
-        q["code_challenge"] = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-        q["code_challenge_method"] = "S256"
+    q["code_challenge"] = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")   # PKCE
+    q["code_challenge_method"] = "S256"
     if p == "google":
         q["prompt"] = "select_account"
     return c["auth"] + "?" + urlencode(q), state, {"p": p, "nonce": nonce, "verifier": verifier}
@@ -179,6 +183,13 @@ def finish(saved, code, redirect_uri):
         prim = next((e for e in emails if e.get("primary")), None) or (emails[0] if emails else {})
         return {"subject": str(u["id"]), "email": (prim.get("email") or "").lower(),
                 "email_verified": bool(prim.get("verified")), "name": u.get("name") or "", "login": u.get("login") or ""}
+    if p == "discord":
+        at = tok.get("access_token")
+        if not at:
+            raise ValueError("Discord refused the sign-in")
+        u = _http("https://discord.com/api/users/@me", headers={"Authorization": "Bearer " + at})
+        return {"subject": str(u["id"]), "email": (u.get("email") or "").lower(),
+                "email_verified": u.get("verified") is True, "name": u.get("global_name") or "", "login": u.get("username") or ""}
     idt = tok.get("id_token")
     if not idt:
         raise ValueError("the provider sent no ID token")

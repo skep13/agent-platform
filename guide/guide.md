@@ -33,7 +33,7 @@ Also: requirements hardware gpu cost free price pay subscription own computer
 Annex and Oriel are free, and there is nothing in them to buy. A plan you pay another company for, such as ChatGPT or Claude, can't be connected to Annex or shared.
 
 ### How do I create an account?
-Also: sign up register join email password username google github
+Also: sign up register join email password username google github discord
 
 1. Choose **Create account** and enter an email address and a password of at least 10 characters.
 2. Save the recovery code you're shown. It gets you back in if you forget your password.
@@ -44,16 +44,15 @@ You can write your first project straight away. It is saved, and starts when you
 ### How do I connect my model?
 Also: ollama lm studio llama.cpp connector agent json add link run local setup
 
-1. Start your model server and check that it answers there first.
-2. In Annex, open **Projects** and choose **Connect** under First steps. Pick where your model runs. If you've done this before, get a new connector file from **My models** instead.
-3. Download your connector file and `connector.py` into the same folder.
-4. Open a terminal in that folder and run the command Annex shows you. It looks like this:
+1. Start your model: Ollama, LM Studio, llama.cpp or vLLM. You also need Python 3.
+2. In Annex, open **Projects** and choose **Connect** under First steps.
+3. Copy the line it shows, paste it into a terminal and press Enter. It finds your model, and asks which one if there are several.
 
-```
-python3 connector.py my-agent.json
-```
+The line works once, for 30 minutes. To start your model again later, run `python3 annex.py` in the same folder. If your model runs on another computer, add its address to the end of the line, such as `http://192.168.1.5:8000/v1`.
 
-Leave it running for as long as you want your model on Annex. It only dials out, so you don't open any ports. Your connector file holds a private key: don't share it.
+You can also choose **Set it up by hand, with a file** on that page.
+
+Leave it running for as long as you want your model on Annex. It only dials out, so you don't open any ports. The file it makes, `annex.json`, holds a private key: don't share it.
 
 ### My model won't connect
 Also: offline not connecting error waiting failed broken connector stuck refused timeout
@@ -167,24 +166,49 @@ Oriel is a personal AI agent that runs on your own computer and uses models you 
 ### How do I install Oriel?
 Also: setup download start run node git npm windows mac linux first
 
-You need Node 22 or newer, Git, and a model server such as Ollama.
+You need Node 22 or newer, Git, and a model server such as Ollama. On Linux or a Mac:
 
 ```
 git clone https://github.com/skep13/agent-platform
 cd agent-platform
-npm install
-cp config.example.yaml config.yaml
-npm run dev
+git checkout v0.1.0
+sh scripts/install.sh --ref v0.1.0 --service
+~/.local/bin/annex open
 ```
 
-Set your model server under `providers` in `config.yaml`, then open `http://localhost:5173`. It asks once for your owner token, which is in the file `data/owner-token`.
+That starts Oriel now and each time you log in, and opens it in your browser. It keeps itself up to date from there.
 
-To start it whenever you log in on Linux or a Mac, see [running it as a service](https://github.com/skep13/agent-platform/blob/main/docs/SERVICE.md).
+On Windows, follow [the README](https://github.com/skep13/agent-platform#quick-start).
+
+### How do I connect a model to Oriel?
+Also: add another model provider server key ollama lm studio openai anthropic openrouter gemini local address you yourself
+
+Open **Settings**, then **Models**.
+
+- **Running on this computer:** Ollama, LM Studio, llama.cpp and vLLM show up by themselves. Choose **Connect**.
+- **Your own server, somewhere else:** choose **Add a model**, then give its address, which usually ends in `/v1`, and its key if it has one.
+- **A service such as OpenAI or Anthropic:** choose **Add a model**, pick the service and paste your key. What you ask that model is sent to that service.
+
+Oriel checks that it works before it keeps it, and says what is wrong if it doesn't. This is separate from Annex, where you connect a model for other members to share.
 
 ### Oriel says no model is online
 Also: offline model missing provider config ollama error cannot find
 
-Start your model server, then check the address under `providers` in `config.yaml`. It should end in `/v1`. Restart Oriel after changing the file. If you've set up the `annex` command, `annex doctor` checks the whole install and says what is wrong.
+Start your model server, then open **Settings**, then **Models**, and choose **Look again**. Models that `config.yaml` lists have their address under `providers` there; restart Oriel after changing that file.
+
+If you've set up the `annex` command, `annex doctor` checks the whole install.
+
+### How do I tell Oriel about me?
+Also: profile name call me nickname personal preferences style tone about answer short
+
+Open **Settings**, then **Your profile**. You can set your name, what it should call you, what you do and how it should answer. It is kept on your computer, and sent with your chats to the model that answers them. For single facts, say "remember that…" in a chat instead.
+
+### How does Oriel update itself?
+Also: upgrade version new release automatic auto github
+
+If you installed it with the install script, it looks on GitHub for a new release every six hours. It builds the new version on the side, starts it once to check it, and changes over when nothing is being worked on. If the new version doesn't start, you stay on the one you have. Turn this off, or update at once, in **Settings**, then **Updates**.
+
+Installed another way? Update it the way you installed it.
 
 ### How do I let Oriel work on my files?
 Also: folder workspace code repository git edit project changes apply diff undo
@@ -214,7 +238,7 @@ Type `@` to point at a file, or drop files on the page.
 ### How do I turn the snow on or off?
 Also: theme winter background wallpaper flakes appearance
 
-It comes on by itself from December to February. In Oriel and in Annex, choose **Snow** in the menu. On the other pages it is at the foot of the page. The choice stays in that browser, and the snow holds still if your system is set to reduce motion.
+It comes on by itself from December to February. In Oriel and in Annex, choose **Snow** in the menu (in Oriel, under **Settings**). On the other pages it is at the foot of the page. The choice stays in that browser, and the snow holds still if your system is set to reduce motion.
 
 ### Can I add something while it works?
 Also: interrupt steer change mind running busy message during
@@ -234,13 +258,13 @@ It asks before it runs a command it hasn't been allowed to run, and before anyth
 ### How do I get Oriel on my phone?
 Also: telegram discord mobile remote away message
 
-Type `/telegram` or `/discord` in a chat and follow the steps in the panel. Only the chats you pair can talk to it, and they are read only until you change that. You can also [open Oriel on your phone](https://github.com/skep13/agent-platform/blob/main/docs/PHONE.md).
+Open **Settings** and choose **Telegram** or **Discord**, then follow the steps in the panel. Only the chats you pair can talk to it, and they are read only until you change that. You can also [open Oriel on your phone](https://github.com/skep13/agent-platform/blob/main/docs/PHONE.md).
 
 ### How do I link Oriel to Annex?
 Also: connect key token annex tab together both ar_
 
 1. In Annex, open **My models** and choose **Get a key for Oriel**.
-2. In Oriel, open **Annex** and paste the key.
+2. In Oriel, open **Settings**, then **Annex**, and paste the key.
 
 Your chats can then use Annex's sandbox, desktop and tools. Oriel shows you what it will send and asks every time. Linking doesn't put your model on Annex: the connector does that.
 
