@@ -58,6 +58,27 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-24 · drew-codes-things · Numbers that are never given out again
+
+- A deleted account's or model's number went to the next one, and with it whatever still named it: after the host
+  removed a login, its GitHub sign-in and its reset link opened the next member's account. Every table with an `id`
+  now has `AUTOINCREMENT`. `whose.migrate` copies the tables of an older database once, in one transaction, and starts
+  above every number that any column still names. This replaces `last_deleted_project`.
+- **A new table or column goes into `whose.REFS`** if it holds the number of something, with what happens to the row
+  when an account or model goes. `test_hub_whose.py` fails until it is there or listed as nobody's.
+- Remove accounts and models only with `Store.remove_account` and `Store.remove_agent`. A deleted account's projects
+  are found by `owner_id`, not by the name in `created_by`, which a rename leaves behind.
+- At that first start, rows older than the account they name are dropped or cut loose: they were someone else's.
+- Set a password only with `Store.change_password`. It refuses when the login changed since it was looked at. Every
+  way to reset one goes through it, so the session of one reset ends with the next.
+- A live stream asks who is watching before each message. `Room.check_watchers` makes them all ask now.
+- A project or model is deleted first and its jobs are taken back after, so none is handed out in between.
+- Left alone: with `hosts` empty the host is the oldest account, so when that one is deleted the next oldest becomes
+  host. A project made with the admin key belongs to a member called `host`, if there is one. A request that is
+  under way while its account is deleted can still leave a row behind; it is nobody's, and the next start clears its number.
+- Not tried: the hub on its host, an upgrade of the live database (a database made by the code on `main` was
+  upgraded), a large database, real sign-in providers, the tests that need the real `pypdf`, `npm run check` in full.
+
 ### 2026-12-23 · drew-codes-things · What the second look at the global network found
 
 - `Store.lock` can be taken again by the thread that holds it. To give out a link, a token or a session, check and

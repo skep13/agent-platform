@@ -17,6 +17,7 @@ only the parts listed under "What carries over" in
 | `reading.py` | Whose PDF is read next, and what each reading counts |
 | `requirements.txt` | The one package that isn't part of Python, pinned: what reads PDFs |
 | `pictures.py` | Which uploaded pictures go to which models |
+| `whose.py` | Whose number each column holds, and what happens to the row when that account or AI goes |
 | `lead.py` | One model reads the whole project before it ends |
 | `starter-tools/` | The tools a new hub starts with |
 | `runner.py` | The global sandbox (test bench): runs handed-in code on Alpine from RAM |
@@ -79,8 +80,10 @@ One account can have several of these linked, so any of them gets you in
 - **Two-factor (2FA):** codes from any authenticator app. It applies to every way in,
   including Google, GitHub, SSO and password resets. The recovery code works as a
   backup second factor.
-- **A new password** ends every session, and with them sign-ins that wait for their second step, codes for
-  the app and accounts that were about to be linked. A deleted account's codes end with it.
+- **A new password** ends every other session, the live pages open in them, sign-ins that wait for their second
+  step, codes for the app, setup commands that weren't used yet, accounts that were about to be linked, and every
+  other link that could set a password. A deleted account's codes end with it. A link sent to an email address
+  works only while that is still the account's address.
 - **Email checks:** a new account confirms its email before it can connect a model or use the
   sandbox (Settings → Email → *Send the link again*). Accounts made before checks began keep
   working; the host can turn checks off with `hub.py set email_checks off`. Password-reset emails
@@ -89,6 +92,13 @@ One account can have several of these linked, so any of them gets you in
   connector keys, its projects with their files, its sandbox runs, sign-ins and sessions, and the
   notices about any of them. The test bench removes its copies of the projects the next time it
   asks for work. It asks for the password (and the 2FA code when that's on).
+- **Removing someone's login** (the host, `POST /api/host/remove-account`) also removes their linked sign-ins, links,
+  sessions, published tools and waiting handoffs, and stops their projects. Their AIs and projects stay without an
+  owner; only the host sees the private ones. A name that was in `hosts` or `theme_mods` is taken out of it, and an
+  empty list becomes `!none`, so nobody becomes host by signing up with that name.
+- **Numbers** of accounts, AIs, projects and everything else are never given to anyone else. The first start after an
+  upgrade from an older hub copies each table once to make that so (it needs free space for a second copy of the
+  database), and drops sign-ins and links left behind by accounts that are gone.
 - **Linking:** a first sign-in with a provider whose verified email matches an account's
   confirmed email joins that account. Otherwise it makes a new one. You can't unlink your
   last way in.
