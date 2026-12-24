@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { check, pause } from "../trials/trial.mjs";
+import { SECRET } from "./story.mjs";
 
 export const VIDEO = { width: 1280, height: 720 };
 export const LIMITS = { minSeconds: 60, maxSeconds: 90, maxBytes: 8_000_000 };
@@ -14,6 +16,14 @@ const MS_PER_SECOND = 1000;
 export async function checkPrograms(trial, programs) {
   for (const program of programs) await trial.run(program, ["-version"]);
 }
+
+export const privateWordsOf = (ownerToken) => [
+  { what: "the stored secret", words: SECRET.value },
+  { what: "the owner token", words: ownerToken },
+  { what: "your home folder", words: homedir() },
+  { what: "your account's name", words: userInfo().username },
+  { what: "this computer's name", words: hostname() },
+];
 
 export function refusePrivateWords(shown, privateWords) {
   const found = privateWords.find(({ words }) => shown.toLowerCase().includes(words.toLowerCase()));

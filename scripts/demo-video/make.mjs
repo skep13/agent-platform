@@ -1,11 +1,10 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { homedir, hostname, userInfo } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { startStandIn } from "../trials/stand-in-model.mjs";
 import { ask, bearer, check, CLI, CORE, environmentFor, ROOT, runTrial, until, writeConfig } from "../trials/trial.mjs";
 import { startChrome } from "./chrome.mjs";
-import { checkPrograms, Film, lookAt, problemWith, tokensOf, VIDEO } from "./film.mjs";
+import { checkPrograms, Film, lookAt, privateWordsOf, problemWith, tokensOf, VIDEO } from "./film.mjs";
 import { CART, CART_JOB, followScript, OLD_FILE, SECRET, SHOP, STOCK_JOB, writeShop, writeStockProgram } from "./story.mjs";
 
 const output = resolve(process.argv[2] ?? "demo.mp4");
@@ -55,15 +54,8 @@ await runTrial("The demo video, from a real core with a stand-in model and made-
       await page.evaluate(`void (location.hash = ${JSON.stringify(hash)})`);
       return page;
     };
-    const privateWords = [
-      { what: "the stored secret", words: SECRET.value },
-      { what: "the owner token", words: core.token },
-      { what: "your home folder", words: homedir() },
-      { what: "your account's name", words: userInfo().username },
-      { what: "this computer's name", words: hostname() },
-    ];
     const [stage, desk, phone, beside] = await Promise.all([newPage(VIDEO), signedIn(WIDE, ""), signedIn(PHONE, "#phone", { isPhone: true }), signedIn(BESIDE, "#tasks")]);
-    return { desk, phone, beside, film: new Film({ trial, folder: join(home, "film"), stage, tokens: tokensOf(join(ROOT, "brand/tokens.css")), privateWords, ffmpeg: FFMPEG }) };
+    return { desk, phone, beside, film: new Film({ trial, folder: join(home, "film"), stage, tokens: tokensOf(join(ROOT, "brand/tokens.css")), privateWords: privateWordsOf(core.token), ffmpeg: FFMPEG }) };
   });
   const command = async (text) => {
     await desk.click(await desk.placeOf(".tc-composer textarea"));

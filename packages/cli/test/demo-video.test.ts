@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -22,6 +22,15 @@ describe("the demo video", () => {
     expect(readdirSync(join(top, "film"))).toEqual([]);
     await film.round(scene("nothing of it"), 1);
     expect(readdirSync(join(top, "film"))).toHaveLength(1);
+  });
+
+  it("counts the key, the owner's token and the names of this computer as private words", async () => {
+    const { privateWordsOf, refusePrivateWords } = await load("demo-video/film.mjs");
+    const { SECRET } = await load("demo-video/story.mjs");
+    const shows = (words: string) => () => refusePrivateWords(`before ${words} after`, privateWordsOf("0wner-t0ken"));
+    expect(shows("0wner-t0ken")).toThrow("a picture would show the owner token");
+    expect(shows(SECRET.value)).toThrow("a picture would show the stored secret");
+    expect(privateWordsOf("0wner-t0ken").slice(2).map(({ words }: { words: string }) => words)).toEqual([homedir(), userInfo().username, hostname()]);
   });
 
   it("says that ffmpeg is missing before it does anything else", () => {
