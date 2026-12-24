@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, environmentFor, until } from "../trials/trial.mjs";
 
@@ -108,7 +108,9 @@ export class Page {
 
 export async function startChrome(trial, program, home) {
   const profile = join(home, "chrome");
-  const child = spawn(program, [...FLAGS, `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore", env: environmentFor(home) });
+  const temporary = join(home, "tmp");
+  mkdirSync(temporary);
+  const child = spawn(program, [...FLAGS, `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore", env: environmentFor(home, { TMPDIR: temporary, TEMP: temporary, TMP: temporary }) });
   const ended = new Promise((done) => child.on("exit", done).on("error", done));
   trial.onEnd(async () => {
     child.kill();

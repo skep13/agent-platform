@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,6 +21,24 @@ describe("the demo video", () => {
     expect(readdirSync(join(top, "film"))).toEqual([]);
     await film.round(scene("nothing of it"), 1);
     expect(readdirSync(join(top, "film"))).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === "win32")("gives Chrome a temporary folder inside its own, so that nothing of it is left elsewhere", async () => {
+    const [{ startChrome }, { freePort }] = await Promise.all([load("demo-video/chrome.mjs"), load("trials/trial.mjs")]);
+    const [home, elsewhere] = [join(top, "home"), join(top, "elsewhere")];
+    for (const folder of [home, elsewhere]) mkdirSync(folder);
+    vi.stubEnv("TMPDIR", elsewhere);
+    const program = join(top, "chrome.sh");
+    writeFileSync(program, `#!/bin/sh\nfor folder in "$TMPDIR" "\${TEMP:-$TMPDIR}" "\${TMP:-$TMPDIR}"; do : > "$folder/com.google.Chrome.x"; done\nmkdir "$HOME/chrome"\nprintf '${await freePort()}\\n/x' > "$HOME/chrome/DevToolsActivePort"\nexec sleep 60\n`, { mode: 0o755 });
+    const endings: (() => Promise<void>)[] = [];
+    try {
+      await expect(startChrome({ onEnd: (ending: () => Promise<void>) => endings.push(ending) }, program, home)).rejects.toThrow("Chrome does not take a connection");
+    } finally {
+      for (const ending of endings) await ending();
+      vi.unstubAllEnvs();
+    }
+    expect(readdirSync(elsewhere)).toEqual([]);
+    expect(readdirSync(join(home, "tmp"))).toEqual(["com.google.Chrome.x"]);
   });
 
   it("says on every scene that the model is a stand-in and the data made up", async () => {
