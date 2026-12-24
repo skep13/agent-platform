@@ -43,7 +43,8 @@ changes that touch the same files should be done one at a time, not in parallel.
 - **Sidebar:** #75's. Secrets and Phone app are entries in Settings; `/secrets` and `/pair` open them, `/phone` stays the phone page.
 - **Stopping:** one way out for a stop and an update's restart. Both end the coding workers and close the chat apps first.
 - **"Work is going on"** (`at-work.ts`) also counts evals and a pairing code on the screen. A new kind of work needs a line there.
-  A job in the line that hasn't begun doesn't count: it goes on by itself after the restart.
+  A job in the line that hasn't begun doesn't count: it goes on by itself after the restart. The core looks
+  once more right before it restarts, for a job that has begun meanwhile.
 - **The one-line connect code** ends when the password changes or the AI gets another owner, like the setup code.
 - **Model connections** can't be named `subscription`, which is the coding workers' name. While a secret is stored their keys are hidden
   from agents' commands, like the other keys. With none stored, a command that runs without the sandbox can read them, as in #75.
