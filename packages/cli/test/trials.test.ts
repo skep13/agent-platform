@@ -66,6 +66,13 @@ describe("a trial script", () => {
     expect(code).toBe(1);
   });
 
+  it.skipIf(process.platform === "win32")("cleans up too when its terminal is closed", () => {
+    const { code, lines, left } = runSteps(`process.kill(process.pid, "SIGHUP"); await new Promise((done) => setTimeout(done, 2000));`);
+    expect(lines.slice(-2)).toEqual(["PASS  clean up", "FAIL: stopped before the end"]);
+    expect(left).toEqual([]);
+    expect(code).toBe(1);
+  });
+
   it("does not hand the caller's keys to what it starts", () => {
     const { lines } = runSteps(`const { environmentFor } = await import(${JSON.stringify(trialModule("trial.mjs"))}); process.env.SOME_API_KEY = "x"; process.env.ANNEX_TOKEN = "x"; const made = environmentFor("/h"); await trial.step([made.HOME, made.SOME_API_KEY, made.ANNEX_TOKEN, "PATH" in made || "Path" in made].join(), () => 1);`);
     expect(lines).toContain("PASS  /h,,,true");

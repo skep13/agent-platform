@@ -11,7 +11,7 @@ const STOP_LIMIT_MS = 10_000;
 const POLL_MS = 250;
 const LAST_LINES = 12;
 const STOPPED = "the trial was stopped";
-const STOP_SIGNALS = ["SIGINT", "SIGTERM"];
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
 const KEPT_FROM_THE_ENVIRONMENT = /^(PATH|PATHEXT|SystemRoot|windir|ComSpec|TEMP|TMP|TMPDIR|LANG|DOCKER_\w+|npm_config_\w+|https?_proxy|no_proxy)$/i;
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
