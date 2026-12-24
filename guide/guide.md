@@ -149,24 +149,35 @@ Oriel is a personal AI agent that runs on your own computer and uses models you 
 ### How do I install Oriel?
 Also: setup download start run node git npm windows mac linux first
 
-You need Node 22 or newer, Git, and a model server such as Ollama.
+You need Node 22 or newer, Git, and a model server such as Ollama. On Linux or a Mac:
 
 ```
 git clone https://github.com/skep13/agent-platform
 cd agent-platform
-npm install
-cp config.example.yaml config.yaml
-npm run dev
+git checkout v0.1.0
+sh scripts/install.sh --ref v0.1.0 --service
+~/.local/bin/annex open
 ```
 
-Open `http://localhost:5173`, then connect your model under **Settings**, then **Models**. It asks once for your owner token, which is in the file `data/owner-token`.
+That starts Oriel now and each time you log in, and opens it in your browser. It keeps itself up to date from there.
 
-To start it whenever you log in on Linux or a Mac, see [running it as a service](https://github.com/skep13/agent-platform/blob/main/docs/SERVICE.md).
+On Windows, follow [the README](https://github.com/skep13/agent-platform#quick-start).
+
+### How do I connect a model to Oriel?
+Also: add another model provider server key ollama lm studio openai anthropic openrouter gemini local address you yourself
+
+Open **Settings**, then **Models**.
+
+- **Running on this computer:** Ollama, LM Studio, llama.cpp and vLLM show up by themselves. Choose **Connect**.
+- **Your own server, somewhere else:** choose **Add a model**, then give its address, which usually ends in `/v1`, and its key if it has one.
+- **A service such as OpenAI or Anthropic:** choose **Add a model**, pick the service and paste your key. What you ask that model is sent to that service.
+
+Oriel checks that it works before it keeps it, and says what is wrong if it doesn't. This is separate from Annex, where you connect a model for other members to share.
 
 ### Oriel says no model is online
 Also: offline model missing provider config ollama error cannot find
 
-Start your model server, then open **Settings**, then **Models**. A server running on this computer shows up there with a **Connect** button. For anything else choose **Add a model**: your own server's address, or a service such as OpenAI with your key. Oriel checks it works before it keeps it, and says what is wrong if it doesn't.
+Start your model server, then open **Settings**, then **Models**, and choose **Look again**. Models that `config.yaml` lists have their address under `providers` there; restart Oriel after changing that file.
 
 If you've set up the `annex` command, `annex doctor` checks the whole install.
 

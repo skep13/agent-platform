@@ -85,7 +85,7 @@ file and starts. After that, `python3 annex.py` starts it again.
 
 Standard library only (Python 3.9+).
 """
-import json, os, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+import getpass, json, os, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 
 def tls_context():
@@ -557,15 +557,26 @@ LOCAL_SERVERS = [("Ollama", "http://localhost:11434/v1"), ("LM Studio", "http://
 CONFIG_HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "annex.json")
 
 
-def find_server(servers=None):
-    """The first model server running on this computer that has a chat model: (name, address, models), or None."""
+def find_server(servers=None, ask_key=None):
+    """The first model server running on this computer that has a chat model: (name, address, models, key), or None.
+    One that wants a key is passed over, unless `ask_key` can ask for it."""
     for name, url in servers or LOCAL_SERVERS:
-        try:
-            models = [n for n in server_models({"model_url": url}) if not NOT_CHAT.search(n)]
-        except Exception:
-            continue
-        if models:
-            return name, url, models
+        key = ""
+        while True:
+            try:
+                models = [n for n in server_models({"model_url": url, "model_key": key}) if not NOT_CHAT.search(n)]
+            except urllib.error.HTTPError as e:
+                if e.code not in (401, 403) or not ask_key:
+                    break
+                key = ask_key("That key didn't work. Try again: " if key else "Your model server wants a key (hidden as you type): ").strip()
+                if not key:
+                    break
+                continue
+            except Exception:
+                break
+            if models:
+                return name, url, models, key
+            break
     return None
 
 
@@ -590,13 +601,14 @@ def join(args):
     if len(args) < 2:
         sys.exit("Copy the whole line from the Connect page: it ends in join, an address and a code.")
     hub, code = args[0].rstrip("/"), args[1]
-    server = find_server([("your server", args[2])] if len(args) > 2 else None)   # before the code is used up
+    server = find_server([("your server", args[2])] if len(args) > 2 else None,    # before the code is used up
+                         getpass.getpass if sys.stdin.isatty() else lambda _: os.environ.get("MODEL_KEY", ""))
     if not server:
         where = f"at {args[2]}" if len(args) > 2 else "(looked for Ollama, LM Studio, llama.cpp and vLLM)"
         sys.exit(f"No model server with a chat model is running on this computer {where}.\n"
                  "Start yours, then paste the same line again. If it runs somewhere else, add its address to the end\n"
                  "of the line, such as http://192.168.1.5:8000/v1")
-    name, url, models = server
+    name, url, models, model_key = server
     print(f"Found {name} with {len(models)} model{'' if len(models) == 1 else 's'}.")
     model = pick_model(models)
     try:
@@ -609,7 +621,7 @@ def join(args):
         sys.exit(f"Annex said: {why}")
     except OSError as e:
         sys.exit(f"Couldn't reach {hub} ({e}). Check your internet, then paste the same line again.")
-    cfg.update(model_url=url, model=model)
+    cfg.update(model_url=url, model=model, model_key=model_key)
     if os.path.exists(CONFIG_HERE):
         os.replace(CONFIG_HERE, CONFIG_HERE + ".old")
     with os.fdopen(os.open(CONFIG_HERE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:

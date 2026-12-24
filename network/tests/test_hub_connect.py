@@ -33,6 +33,10 @@ class OneLine(LiveHub):
 
         class Models(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if self.path.startswith("/locked") and self.headers.get("Authorization") != "Bearer right":
+                    self.send_response(401)
+                    self.end_headers()
+                    return
                 body = json.dumps({"data": [{"id": "nomic-embed-text"}, {"id": "qwen4"}, {"id": "gemma"}]}).encode()
                 self.send_response(200)
                 self.end_headers()
@@ -91,6 +95,14 @@ class OneLine(LiveHub):
         self.assertFalse(os.path.exists(self.file))
         self.run_join(self.hub, d["code"], self.models)
         self.assertTrue(os.path.exists(self.file))
+
+    def test_a_server_with_a_key_asks_for_it_and_never_loops_on_an_empty_answer(self):
+        locked = [("Mine", self.models.replace("/v1", "/locked/v1"))]
+        ask = mock.Mock(side_effect=["wrong", "right"])
+        self.assertEqual(connector.find_server(locked, ask)[2:], (["qwen4", "gemma"], "right"))
+        self.assertEqual(ask.call_count, 2)
+        self.assertIsNone(connector.find_server(locked, lambda _: ""))
+        self.assertIsNone(connector.find_server(locked))
 
     def test_you_can_pick_a_model(self):
         with mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: True)), redirect_stdout(io.StringIO()):
