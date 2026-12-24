@@ -58,6 +58,21 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-24 · drew-codes-things · Secrets: first runs of build tools, and a repair that goes on
+
+- With a secret stored, `dotnet` could not write the file that marks its first run. A tool that makes files
+  in its own folder, or the folder itself, now gets an empty private one: `isMadeAtFirstRun` in
+  `home-view.ts`. The same fault was in NuGet, conda, Maven, Bundler and `gh`. npm, pip, cargo and Deno were
+  fine. These folders are there too on a Linux system that can't make private copies. A new tool goes in the
+  table of first runs in `home-view.test.ts`.
+- `annex secret repair` keeps the stores it can read behind a link, and goes on past an entry it can't move
+  (`stillDamaged`).
+- Three guards got a test and stay: the check of a skill while the list is damaged, the sync of the list's
+  folder, and that repair lists no data folder without a secret.
+- Not tried: macOS, a real `dotnet`, Deno, conda, Maven or Bundler (stand-ins write the files they are known to
+  make), Go with no `~/go` yet, a real entry of another account (a refused call stands in for it). The real
+  `gh` 2.46 wrote its settings; the real cargo and npm ran a small build with no network.
+
 ### 2026-12-23 · drew-codes-things · Secrets: a damaged list of stores, and a project's own data folder
 
 - A recheck: a cut-off or locked entry in `~/.annex/secret-stores` turned the shield on but did not hide the

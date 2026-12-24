@@ -136,6 +136,9 @@ and the core's own git goes on. The message names the file. As the owner, either
   read the list, puts the stores it finds in the places above on it, and sets aside what stays
   unreadable. It names what was set aside: a store that only that entry named is **not** hidden until its
   own core has started once, so start every other core that keeps secrets before an agent works again.
+  If the list is a link to a folder elsewhere, the link is set aside and the stores that can be read
+  there are kept. An entry that can't be moved, because it belongs to another account for example, is
+  named too, and the rest is repaired; no command runs until that entry is gone.
 - or delete the file that is named, and start each core that keeps secrets once.
 
 A configuration of your own that can't be read counts as "a secret is stored".
@@ -157,11 +160,13 @@ tool nobody has thought of yet. A sign-in folder you moved with a setting such a
 | What | Why | How |
 |---|---|---|
 | The packages and caches of build tools: their own folders in `.cache` (pip, uv, go-build and others), and the package parts of `.npm`, `.cargo`, `.gradle`, `.m2`, `.stack`, `.cabal`, `go/pkg` and pnpm's store | Builds read them and write new ones | Linux: a private copy, thrown away afterwards. macOS, or a system without overlays: an empty private folder for the tools that take one |
+| What a tool writes in its own folder outside those parts, at its first run for example: `.dotnet`, `.nuget`, `.local/share/NuGet`, `.npm`, `.cargo`, `.conda`, `.m2`, `.bundle`, `.config/gh`, `.local/state/gh` and the like | The tool stops if it can't | Linux: an empty private folder, thrown away afterwards, also when you have none yet. macOS: only for the tools that take one, which `gh`, conda, Maven and Bundler do not get |
 | Folders of build tools and language versions, such as `.nvm`, `.pyenv`, `.rustup`, `.sdkman`, `.local/bin` | Builds start from there | To read only |
 | Files and folders without a dot, but not `snap`, `AppData` or `Library` | Your files; a job could read them before | To read only |
 | A folder on your `PATH` that lies inside a hidden one, such as `.some-tool/bin` | Its programs run | To read only |
 
-Only the named parts of a tool's folder are there. `.cargo/credentials.toml`, `.stack/config.yaml`,
+Only the named parts of a tool's folder are there, and in `.dotnet` the empty files that mark its first
+run, known by the shape of their names (`8.0.404.dotnetFirstUseSentinel`). `.cargo/credentials.toml`, `.stack/config.yaml`,
 `.cabal/config`, `.m2/settings.xml` or the private keys in `.dotnet/corefx` are not, nor is anything a tool
 puts beside them later. In the folders that are shown whole, the places where a tool is known to keep a
 sign-in are left out: `etc/npmrc` of a Node version, `pip.conf` of a virtual environment, cargo's

@@ -69,8 +69,9 @@ Some later pieces were built first, to make it usable every day.
   ([SECRETS.md](SECRETS.md#the-shield)). Before the first one is stored you stop the
   programs that already run, or let them go on. If the list of stores can't be read, no
   agent's command runs until `annex secret repair`. Tried on Linux against local test
-  servers. Not tried: macOS, a real container, a real outside service, real builds with
-  each tool, the panel in a real browser, or an installed service.
+  servers, and with the real `gh`, cargo and npm without a network. Not tried: macOS, a real
+  container, a real outside service, real builds with the other tools, the panel in a real
+  browser, or an installed service.
 - **Still to build:** a browser the agent drives.
 
 ### M0 – Skeleton (done)
