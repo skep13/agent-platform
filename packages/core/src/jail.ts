@@ -239,8 +239,9 @@ function privateCaches(own: string, tmp: string): PrivateCaches {
   const overlay = (from: string, at: string, i: number): string[] => ["--overlay-src", from, "--overlay", folderFor(`copy-${i}`), folderFor(`work-${i}`), at];
   const canCopy = process.platform === "linux" && (!copies.length || copiesWork(copies.flatMap(({ from }, i) => overlay(from, from, i)), copies.map(({ from }) => from).join(delimiter)));
   const env = Object.fromEntries(settings.filter(({ isInPlace }) => !canCopy || !isInPlace).map(({ name }) => [name, join(tmp, "annex-caches", name)]));
-  if (!canCopy) return { ...NO_CACHES, env };
-  return { ownFolders: ownFolders.flatMap((at, i) => ["--bind", folderFor(`own-${i}`), at]), copies: copies.flatMap(({ from, at }, i) => overlay(from, at, i)), copiedAt: copies.map(({ at }) => at), env };
+  const ownMounts = process.platform === "linux" ? ownFolders.flatMap((at, i) => ["--bind", folderFor(`own-${i}`), at]) : [];
+  if (!canCopy) return { ...NO_CACHES, ownFolders: ownMounts, env };
+  return { ownFolders: ownMounts, copies: copies.flatMap(({ from, at }, i) => overlay(from, at, i)), copiedAt: copies.map(({ at }) => at), env };
 }
 
 const canBeEmptied = (home: string): boolean => existsSync(home) && dirname(home) !== home;

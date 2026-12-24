@@ -12,33 +12,40 @@ interface ToolFolder {
   folder: string;
   read?: readonly string[];
   copy?: readonly string[];
+  marks?: RegExp;
+  isMadeAtFirstRun?: boolean;
   setting?: string;
   alsoAt?: string;
 }
 
 const WHOLE = [""];
+const DOTNET = ["dotnet", "host", "library-packs", "metadata", "packs", "sdk", "sdk-manifests", "shared", "templates", "tools"];
+const MARKS_OF_DOTNET = /^\d+\.\d+\.\d+(-[\w.-]+)?\.(dotnetFirstUseSentinel|aspNetCertificateSentinel|toolpath\.sentinel)$/;
 const TOOL_FOLDERS: readonly ToolFolder[] = [
   { folder: ".cache", copy: CACHES_OF_BUILDS, setting: "XDG_CACHE_HOME" },
   { folder: ".npm", copy: ["_cacache", "_npx", "_prebuilds"], setting: "npm_config_cache" },
   { folder: ".cargo", read: ["bin", "env"], copy: ["git", "registry"], setting: "CARGO_HOME" },
   { folder: ".gradle", copy: ["caches", "jdks", "native", "wrapper"], setting: "GRADLE_USER_HOME" },
-  { folder: ".m2", read: ["toolchains.xml"], copy: ["repository", "wrapper"] },
+  { folder: ".m2", read: ["toolchains.xml"], copy: ["repository", "wrapper"], isMadeAtFirstRun: true },
   { folder: ".stack", read: ["programs"], copy: ["indices", "pantry", "setup-exe-cache", "setup-exe-src", "snapshots"], setting: "STACK_ROOT" },
   { folder: ".cabal", read: ["bin", "lib", "share"], copy: ["packages", "store"], setting: "CABAL_DIR", alsoAt: ".config/cabal" },
   { folder: ".config/cabal" },
   { folder: ".local/state/cabal", copy: ["store"] },
-  { folder: ".nuget", copy: ["packages"] },
-  { folder: ".bundle", copy: ["cache", "plugin"] },
+  { folder: ".dotnet", read: DOTNET, marks: MARKS_OF_DOTNET, setting: "DOTNET_CLI_HOME", isMadeAtFirstRun: true },
+  { folder: ".nuget", copy: ["packages"], isMadeAtFirstRun: true },
+  { folder: ".local/share/NuGet", isMadeAtFirstRun: true },
+  { folder: ".bundle", copy: ["cache", "plugin"], isMadeAtFirstRun: true },
   { folder: ".gem", read: ["ruby", "specs"] },
-  { folder: ".conda", read: ["environments.txt", "envs", "pkgs"] },
+  { folder: ".conda", read: ["environments.txt", "envs", "pkgs"], isMadeAtFirstRun: true },
+  { folder: ".config/gh", isMadeAtFirstRun: true },
+  { folder: ".local/state/gh", isMadeAtFirstRun: true },
   { folder: "go/pkg/mod", copy: WHOLE, setting: "GOMODCACHE" },
   { folder: "go/pkg/sumdb", copy: WHOLE },
   { folder: ".local/share/pnpm/store", copy: WHOLE, setting: "npm_config_store_dir" },
 ];
 
-const DOTNET = ["dotnet", "host", "library-packs", "metadata", "packs", "sdk", "sdk-manifests", "shared", "templates", "tools"];
 const ONLY_TO_READ = [
-  ".asdf", ".bun", ".deno", ...DOTNET.map((name) => `.dotnet/${name}`), ".elan", ".fnm", ".ghcup", ".goenv", ".jenv", ".juliaup", ".node-gyp", ".nvm", ".opam", ".pnpm-store", ".pyenv", ".rbenv", ".rustup", ".rvm", ".sdkman", ".virtualenvs", ".volta", ".yarn",
+  ".asdf", ".bun", ".deno", ".elan", ".fnm", ".ghcup", ".goenv", ".jenv", ".juliaup", ".node-gyp", ".nvm", ".opam", ".pnpm-store", ".pyenv", ".rbenv", ".rustup", ".rvm", ".sdkman", ".virtualenvs", ".volta", ".yarn",
   ".tool-versions", ".nix-profile", ".nix-defexpr", ".config/nvm",
   ...["bin", "include", "lib", "lib64", "opt", "pipx", "state/nix"].map((name) => `.local/${name}`),
   ...["fnm", "man", "mise", "nvm", "pipx", "pnpm", "rtx", "rustup", "uv/python", "uv/tools", "virtualenv", "virtualenvs"].map((name) => `.local/share/${name}`),
@@ -80,6 +87,9 @@ const isThere = (path: string): boolean => {
   }
 };
 
+const isPlainFile = (path: string): boolean => isThere(path) && lstatSync(path).isFile();
+const marksOfTools = (home: string): string[] => TOOL_FOLDERS.flatMap(({ folder, marks }) => (marks === undefined ? [] : namesIn(join(home, folder)).filter((name) => marks.test(name)).map((name) => join(home, folder, name)).filter(isPlainFile)));
+
 export const isOwnersFile = (name: string): boolean => !name.startsWith(".") && !FOLDERS_OF_APPS.has(name) && !(process.platform === "darwin" && name === "Library");
 
 function matches(at: string, parts: readonly string[]): string[] {
@@ -98,7 +108,7 @@ function without(path: string, signIns: readonly string[]): string[] {
 
 export function shownInHome(home: string): string[] {
   const listed = [...LISTED, ...(process.platform === "darwin" ? OF_LIBRARY : [])].map((name) => join(home, name));
-  const all = [...new Set([...namesIn(home).filter(isOwnersFile).map((name) => join(home, name)), ...listed])].filter(isThere);
+  const all = [...new Set([...namesIn(home).filter(isOwnersFile).map((name) => join(home, name)), ...listed, ...marksOfTools(home)])].filter(isThere);
   const signIns = signInsOfTools(home);
   return all.filter((path) => !all.some((top) => top !== path && isWithin(top, path))).flatMap((path) => without(path, signIns));
 }
@@ -139,12 +149,13 @@ export interface ToolCaches {
 }
 
 export function toolCaches(home: string): ToolCaches {
-  const there = TOOL_FOLDERS.filter(({ folder }) => existsSync(join(home, folder)));
+  const there = TOOL_FOLDERS.filter(({ folder, isMadeAtFirstRun }) => isMadeAtFirstRun === true || existsSync(join(home, folder)));
+  const isInPlace = (name: string): boolean => there.some(({ folder }) => folder === name);
   const signIns = signInsOfTools(home);
   const parts = there.flatMap(({ folder, copy = [] }) => copy.map((part) => join(home, folder, part))).flatMap((path) => without(path, signIns)).filter((path) => existsSync(path) && lstatSync(realpathSync(path)).isDirectory());
   return {
     ownFolders: there.filter(({ copy }) => copy !== WHOLE).map(({ folder }) => join(home, folder)),
     copies: parts.map((at) => ({ from: realpathSync(at), at })),
-    settings: TOOL_FOLDERS.flatMap(({ folder, setting, alsoAt }) => (setting === undefined ? [] : [{ name: setting, isInPlace: [folder, ...(alsoAt === undefined ? [] : [alsoAt])].some((name) => existsSync(join(home, name))) }])),
+    settings: TOOL_FOLDERS.flatMap(({ folder, setting, alsoAt }) => (setting === undefined ? [] : [{ name: setting, isInPlace: [folder, ...(alsoAt === undefined ? [] : [alsoAt])].some(isInPlace) }])),
   };
 }

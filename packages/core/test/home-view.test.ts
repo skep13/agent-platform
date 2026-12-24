@@ -8,6 +8,13 @@ import { jailAvailable } from "../src/jail.js";
 import { SecretStore } from "../src/secret-store.js";
 import { DEFAULT_COMMAND_POLICY, runProgram } from "../src/tools.js";
 
+const system = vi.hoisted(() => ({ hasOverlays: true }));
+vi.mock("node:child_process", async (original) => {
+  const real = await original<typeof import("node:child_process")>();
+  const spawnSync = (file: string, args: string[], options: object) => (!system.hasOverlays && args.includes("--overlay") ? { status: 1 } : real.spawnSync(file, args, options));
+  return { ...real, spawnSync };
+});
+
 const base = realpathSync(mkdtempSync(join(tmpdir(), "annex-homeview-")));
 const home = join(base, "home");
 const project = join(home, "projects", "app");
@@ -111,7 +118,10 @@ beforeEach(() => {
   vi.stubEnv("PATH", [...new Set(folders), PATH].join(delimiter));
   store.set("shop-api", { value: "tok_4Zt9QmX27vLpRb81", hosts: ["api.example.com"] });
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  system.hasOverlays = true;
+});
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 describe.runIf(jailAvailable())("the home folder while a secret is stored", () => {
@@ -181,6 +191,70 @@ describe.runIf(jailAvailable())("the home folder while a secret is stored", () =
     const saved = files.map((file, i) => [file, before[i]!] as const);
     expect(await run(command)).toBe(shielded);
     for (const [file, text] of saved) writeFileSync(file, text);
+  });
+
+  const FIRST_RUNS: [tool: string, folder: string, marker: string, settings: string][] = [
+    ["dotnet", ".dotnet", "9.0.100.dotnetFirstUseSentinel", ""],
+    ["dotnet's machine id", ".dotnet", "MachineId.v1.dotnetUserLevelCache", ""],
+    ["NuGet's settings", ".nuget", "NuGet/NuGet.Config", ""],
+    ["NuGet's migrations", ".local/share/NuGet", "Migrations/1", ""],
+    ["npm", ".npm", "_update-notifier-last-checked", "npm_config_cache"],
+    ["pip", ".cache", "pip/selfcheck/one.json", "XDG_CACHE_HOME"],
+    ["cargo", ".cargo", ".package-cache", "CARGO_HOME"],
+    ["Deno", ".cache", "deno/dep_analysis_cache_v2", "XDG_CACHE_HOME"],
+    ["conda", ".conda", "environments.txt", ""],
+    ["Maven", ".m2", "repository/one", ""],
+    ["Bundler", ".bundle", "cache/one", ""],
+    ["gh's settings", ".config/gh", "config.yml", ""],
+    ["gh's state", ".local/state/gh", "state.yml", ""],
+  ];
+
+  it.runIf(process.platform === "linux").each(FIRST_RUNS)("lets %s make its file at the first run, with its folder there or not", async (_tool, folder, marker, setting) => {
+    for (const isThere of [true, false]) {
+      const newHome = mkdtempSync(join(base, "new-"));
+      const root = join(newHome, "app");
+      mkdirSync(root);
+      if (isThere) mkdirSync(join(newHome, folder), { recursive: true });
+      vi.stubEnv("HOME", newHome);
+      if (setting) vi.stubEnv(setting, undefined);
+      const place = setting ? `\${${setting}:-$HOME/${folder}}` : `$HOME/${folder}`;
+      const command = `f="${place}/${marker}"; [ -e "$f" ] || { mkdir -p "$(dirname "$f")" && echo first > "$f"; } && cat "$f"`;
+      const { output } = await runProgram(["sh", "-c", command], { root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000 });
+      expect(output, `folder there: ${isThere}`).toBe("first");
+      expect(existsSync(join(newHome, folder, marker))).toBe(false);
+    }
+  });
+
+  it.runIf(process.platform === "linux").each(FIRST_RUNS.filter(([, , marker]) => !/^(repository|cache)\//.test(marker)))("lets %s make its file on a system that cannot make private copies", async (_tool, folder, marker, setting) => {
+    system.hasOverlays = false;
+    const newHome = mkdtempSync(join(base, "new-"));
+    const root = join(newHome, "app");
+    mkdirSync(root);
+    put(join(newHome, ".nuget", "packages", "json"), "json");
+    vi.stubEnv("HOME", newHome);
+    if (setting) vi.stubEnv(setting, undefined);
+    const place = setting ? `\${${setting}:-$HOME/${folder}}` : `$HOME/${folder}`;
+    const { output } = await runProgram(["sh", "-c", `f="${place}/${marker}"; mkdir -p "$(dirname "$f")" && echo first > "$f" && cat "$f"; echo x > "$HOME/.nuget/packages/new"`], { root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000 });
+    expect(output).toMatch(/^first\n[^]*Read-only file system/);
+  });
+
+  it("shows the marks of dotnet's first run by the shape of their names, and nothing that only looks like one", async () => {
+    const seen = ["8.0.404.dotnetFirstUseSentinel", "9.0.100-rc.2.24474.11.aspNetCertificateSentinel", "8.0.404.toolpath.sentinel"];
+    const unseen = ["token.dotnetFirstUseSentinel", "8.0.404.dotnetFirstUseSentinel.token", "8.0.404.token", "7.0.100.dotnetFirstUseSentinel", "6.0.100.dotnetFirstUseSentinel"];
+    for (const name of [...seen, ...unseen.slice(0, 3)]) put(join(home, ".dotnet", name), "");
+    symlinkSync(join(home, ".ssh", "id_ed25519"), join(home, ".dotnet", unseen[3]!));
+    mkdirSync(join(home, ".dotnet", unseen[4]!));
+    const names = (list: string[]): string[] => list.map((name) => join(home, ".dotnet", name));
+    const shown = await run(`ls -A ${home}/.dotnet`);
+    expect(seen.filter((name) => shown.split("\n").includes(name))).toEqual(seen);
+    expect(unseen.filter((name) => shown.split("\n").includes(name))).toEqual([]);
+    expect(homeBeyondBuilds(home)).toEqual(expect.arrayContaining(names(unseen)));
+    expect(homeBeyondBuilds(home).filter((path) => names(seen).includes(path))).toEqual([]);
+  });
+
+  it.runIf(process.platform === "linux")("shows none of the sign-ins of a tool whose folder is made for it", async () => {
+    expect(await run(`echo own > ${home}/.config/gh/hosts.yml; cat ${home}/.config/gh/hosts.yml; ls -A ${home}/.config/gh ${home}/.local/state/gh ${home}/.nuget`)).toBe(`own\n${home}/.config/gh:\nhosts.yml\n\n${home}/.local/state/gh:\n\n${home}/.nuget:\npackages`);
+    expect(readFileSync(join(home, ".config/gh/hosts.yml"), "utf8")).toBe("sign-in-5521");
   });
 
   it("shows the owner's own files to read, and no name that is not on the list", async () => {
