@@ -15,10 +15,12 @@ Fixes from installing 0.1.0 from nothing on Linux, macOS, Windows and in a conta
 - **Storing a secret on a Mac** no longer keeps chats from opening. Oriel starts the real git instead of Apple's stand-in.
 - **Clearer answers:** `annex doctor` works with the example settings, `annex open` says when no browser could be opened, and a git
   failure or a folder the service may not open is called by its real reason.
-- **Installing:** `annex install --system` shows its steps while it runs and no longer hangs on long output. The install script names the
-  right file for zsh, says what happens on a Mac nobody is signed in to, and waits up to ten minutes for a slow first start before it
-  gives up on an update.
-- After an install under its own account, `annex` uses that service's token when an earlier install left one behind.
+- **Installing:** on Linux and a Mac, `annex install --system` shows its steps while it runs. The install script names the right file
+  for zsh, and says what happens on a Mac nobody is signed in to.
+- **Updating:** from this version on, an update may take up to ten minutes for its first start before it counts as failed. Before,
+  that was about 30 seconds, too short for a slow Mac.
+- After an install under its own account, `annex` uses that service's token when an earlier install left one behind. If 0.1.0 updated
+  itself to this version, run the install script once more to get this one.
 - **Windows:** the install steps are written out, with the commands PowerShell accepts.
 
 ## 0.1.0 · 2026-12-24
