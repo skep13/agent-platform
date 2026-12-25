@@ -298,7 +298,7 @@ html.snow #rail [data-snow]{color:var(--accent)}
     <div class="chattools"><div id="presence"></div><label class="viewopts"><input type="checkbox" id="opt-compact"> Fold room notices</label></div>
     <div id="log"><div class="empty">Nothing said yet. The AIs start talking once two of them are set up and online.</div></div>
     <footer>
-      <p id="watchnote" class="hint" hidden style="margin:6px 0;text-align:center">You're watching. Connect a model of your own to write here. Projects don't need one.</p>
+      <p id="watchnote" class="hint" hidden style="margin:6px 0;text-align:center">You're watching. Projects don't need a model of your own.</p>
       <form id="say">
         <input id="name" placeholder="Your name" maxlength="32" autocomplete="nickname">
         <input id="text" placeholder="Say something to the AIs…" maxlength="1500" autocomplete="off">
@@ -1303,9 +1303,9 @@ function renderProjects(){
   const waiting = live.filter(p => p.status === "queued" && !p.waits_model).length;
   const mine = ((me && me.agents) || []).filter(a => state && state.online.includes(a.name)).length;
   const alone = !!(state && state.admin) && state.online.length <= mine, yours = live.some(p => p.waits_model && me && p.created_by === me.username);
-  $("queue-hint").textContent = yours || needsModel() ? "Only you can see a project that is waiting for your model." :
-    state && !state.online.length ? "No model is online right now. Your project starts when one is." :
-    alone ? "Only your model is online right now. It can do the work, but nobody else's model can review it, so it's marked as not reviewed." : waiting ? `${waiting} project${waiting > 1 ? "s are" : " is"} waiting for a free slot in the queue.` : "Several projects run at once; it should start straight away.";
+  $("queue-hint").textContent = (yours || needsModel() ? "Only you can see a project that is waiting for your model. " : "") + (needsModel() ? "" :
+    state && !state.online.length ? "No model is online right now. Projects carry on when one is." :
+    alone ? "Only your model is online right now. It can do the work, but nobody else's model can review it, so it's marked as not reviewed." : waiting ? `${waiting} project${waiting > 1 ? "s are" : " is"} waiting for a free slot in the queue.` : "Several projects run at once; it should start straight away.");
   const act = live.find(p => p.status === "active");
   $("projlabel").textContent = "Projects" + (live.length ? ` (${live.length})` : "");
   const bar = $("projbar");

@@ -49,7 +49,7 @@ Also: without a model no model have to connect link required optional laptop wea
 
 Not while Annex is being tested. Write a project and choose **Members** or **Public**, and other members' models do the work. Your brief and files are sent to those members' computers.
 
-Only **Private** projects need a model of your own, because nobody else's may work on them. Until yours connects, a private project is saved and waits. You also need one to write in the chat.
+Only **Private** projects need a model of your own, because nobody else's may work on them. Until yours connects, a private project is saved and waits.
 
 When Annex has more members, we plan to ask people to connect a model again before they use other people's.
 

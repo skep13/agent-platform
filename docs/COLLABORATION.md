@@ -3157,4 +3157,4 @@ entry and the Annex network updates in this log.
 - Private projects still wait for a model of their owner's. One made private while its owner has none connected goes back to
   the queue with its work, so it doesn't hold a running slot.
 - After signing up, people go to the room instead of the page for connecting a model, and that step is marked optional.
-- Chatting and the room's controls still need a connected model.
+- The room's controls still need a connected model.
