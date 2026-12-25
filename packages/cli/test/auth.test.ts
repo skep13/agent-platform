@@ -67,10 +67,11 @@ describe("where the token comes from", () => {
   });
 
   it("prefers the system service's copy to a token an earlier core of the same install left behind", () => {
-    const both = { "/home/me/.config/annex/owner-token": "service", "/home/me/.annex/data/owner-token": "earlier" };
+    const earlierToken = join("/home/me/.annex/data", "owner-token");
+    const both = { [join("/home/me", ".config", "annex", "owner-token")]: "service", [earlierToken]: "earlier" };
     const env = { HOME: "/home/me", ANNEX_INSTALL_DATA_DIR: "/home/me/.annex/data" };
     expect(resolveToken({ ...base, env, readTextFile: files(both) })).toBe("service");
-    expect(resolveToken({ ...base, env, readTextFile: files({ "/home/me/.annex/data/owner-token": "own" }) })).toBe("own");
+    expect(resolveToken({ ...base, env, readTextFile: files({ [earlierToken]: "own" }) })).toBe("own");
     expect(resolveToken({ ...base, server: "http://127.0.0.1:4500", env, readTextFile: files(both) })).toBe("earlier");
   });
 
