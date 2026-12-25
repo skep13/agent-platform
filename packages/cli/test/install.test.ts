@@ -410,11 +410,19 @@ describe("unsupported platforms", () => {
         const r = await cli(args, null, { serviceHost: hostFor(platform) });
         expect(r.code).toBe(1);
         expect(r.err).toContain(`annex ${args[0]} is not supported`);
-        expect(r.err).toContain("node dist/main.js");
+        expect(r.err.includes("node dist/main.js")).toBe(args[0] === "install");
+        expect(r.err.includes("nothing to remove")).toBe(args[0] === "uninstall");
       }
       expect(calls).toEqual([]);
     });
   }
+
+  it("names the own-account service on Windows, in the form PowerShell runs by default", async () => {
+    for (const command of ["install", "uninstall"]) {
+      const r = await cli([command], null, { serviceHost: hostFor("win32") });
+      expect(r.err).toContain(`annex.cmd ${command} --system`);
+    }
+  });
 });
 
 describe("annex uninstall", () => {

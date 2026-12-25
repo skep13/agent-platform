@@ -840,9 +840,9 @@ export function packForPowerShell(script: string): string {
 export function needsAdministratorMessage(command: string): string {
   return [
     `annex ${command} --system changes the system, so it needs an elevated PowerShell (Run as administrator). Run:`,
-    `  annex ${command} --system`,
+    `  annex.cmd ${command} --system`,
     "or save the script, check it, and run it elevated:",
-    `  annex ${command} --system --print > annex-${command}.ps1`,
+    `  annex.cmd ${command} --system --print > annex-${command}.ps1`,
     `  powershell -ExecutionPolicy Bypass -File annex-${command}.ps1`,
   ].join("\n");
 }

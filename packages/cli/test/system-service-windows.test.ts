@@ -789,7 +789,7 @@ describe("annex install --system on Windows", () => {
     const r = await run(["install", "--system"], hostFor());
     expect(r.code).toBe(1);
     expect(r.err).toContain("elevated PowerShell");
-    expect(r.err).toContain("annex install --system --print > annex-install.ps1");
+    expect(r.err).toContain("annex.cmd install --system --print > annex-install.ps1");
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain("-Command");
     expect(calls[0]).not.toContain("-EncodedCommand");

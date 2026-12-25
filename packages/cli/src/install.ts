@@ -230,7 +230,11 @@ export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | un
 }
 
 export function manualStartMessage(host: ServiceHost, command: string): string {
-  return `annex ${command} is not supported on ${host.platform === "win32" ? "Windows" : host.platform} yet.\nStart the core by hand from ${nativeDirname(nativeDirname(host.corePath))}:\n  node dist/main.js`;
+  const isWindows = host.platform === "win32";
+  const unsupported = `annex ${command} is not supported on ${isWindows ? "Windows" : host.platform} yet`;
+  const ownAccount = isWindows ? [`For the service under its own account: annex.cmd ${command} --system`] : [];
+  if (command.startsWith("uninstall")) return [`${unsupported}. annex install makes nothing there, so there is nothing to remove.`, ...ownAccount].join("\n");
+  return [`${unsupported}.`, `Start the core by hand from ${nativeDirname(nativeDirname(host.corePath))}:`, "  node dist/main.js", ...ownAccount].join("\n");
 }
 
 export function chooseConfigPath(host: ServiceHost, config: string | undefined): { path: string | undefined; fromEnv: boolean } {
