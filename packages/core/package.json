@@ -1,6 +1,6 @@
 {
   "name": "@agent-platform/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "Apache-2.0",
   "type": "module",
   "main": "dist/index.js",
@@ -13,9 +13,9 @@
     "check": "tsc -p tsconfig.json --noEmit && vitest run"
   },
   "dependencies": {
-    "@agent-platform/agents": "0.1.0",
-    "@agent-platform/registry": "0.1.0",
-    "@agent-platform/router": "0.1.0",
+    "@agent-platform/agents": "0.1.1",
+    "@agent-platform/registry": "0.1.1",
+    "@agent-platform/router": "0.1.1",
     "@hono/node-server": "^1.19.20",
     "hono": "^4.6.0",
     "unpdf": "^3.1.0",

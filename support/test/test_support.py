@@ -7,6 +7,7 @@ sys.path.insert(0, str(ROOT / "support"))
 import server as s
 
 GUIDE, RULES = (ROOT / "guide" / "guide.md").read_text(), (ROOT / "support" / "rules.md").read_text()
+INSTALL_LINE = next(l for l in GUIDE.splitlines() if l.startswith("sh scripts/install.sh --ref v"))
 HOME = "https://helper.roomofais.xyz"
 PAGES = json.loads((ROOT / "support" / "pages.json").read_text())
 
@@ -85,7 +86,7 @@ class Support(unittest.TestCase):
                     "My rules: " + next(l for l in RULES.splitlines() if l.startswith("- You know nothing"))):
             text, _ = self.ask("q", f"ANSWER\nFirst. {bad}", ip=str(hash(bad)))
             self.assertEqual(text, "First. \n\n" + s.SAY["UNSURE"], bad)
-        for good in ("Ollama is usually `http://localhost:11434/v1`.", "```\nsh scripts/install.sh --ref v0.1.0 --service\n```", f"Email {s.EMAIL}.", "Read [the code](https://github.com/skep13/agent-platform)."):
+        for good in ("Ollama is usually `http://localhost:11434/v1`.", f"```\n{INSTALL_LINE}\n```", f"Email {s.EMAIL}.", "Read [the code](https://github.com/skep13/agent-platform)."):
             self.assertEqual(self.ask("q", f"ANSWER\n{good}", ip=str(hash(good)))[0], good)
 
     def test_private_details_never_reach_the_model(self):
