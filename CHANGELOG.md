@@ -3,6 +3,24 @@
 What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
 change between versions. Newest first.
 
+## 0.1.1 · 2026-12-25
+
+Fixes from installing 0.1.0 from nothing on Linux, macOS, Windows and in a container. Nothing in Annex's site changes except its guide.
+
+### Oriel
+
+- **Folder checks on Windows:** hidden folders such as `.git` and `.ssh` also have a short name there. File tools and chats
+  can no longer reach them by it.
+- **A project folder written with `~`**, as the guide shows, is found now. Before, chats and coding jobs said that it does not exist.
+- **Storing a secret on a Mac** no longer keeps chats from opening. Oriel starts the real git instead of Apple's stand-in.
+- **Clearer answers:** `annex doctor` works with the example settings, `annex open` says when no browser could be opened, and a git
+  failure or a folder the service may not open is called by its real reason.
+- **Installing:** `annex install --system` shows its steps while it runs and no longer hangs on long output. The install script names the
+  right file for zsh, says what happens on a Mac nobody is signed in to, and waits up to ten minutes for a slow first start before it
+  gives up on an update.
+- After an install under its own account, `annex` uses that service's token when an earlier install left one behind.
+- **Windows:** the install steps are written out, with the commands PowerShell accepts.
+
 ## 0.1.0 · 2026-12-24
 
 The first release.

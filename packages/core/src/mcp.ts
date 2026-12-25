@@ -56,7 +56,7 @@ export class McpClient {
     child.on("error", (e) => failIfCurrent(new Error(`MCP server "${this.config.name}" could not start: ${e.message}`)));
     child.on("exit", (code) => failIfCurrent(new Error(`MCP server "${this.config.name}" exited (code ${code}). ${this.stderr.trim().slice(-300)}`)));
     child.on("close", () => shielded?.done());
-    await this.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "annex", version: "0.1.0" } });
+    await this.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "annex", version: "0.1.1" } });
     this.notify("notifications/initialized");
   }
 
