@@ -48,8 +48,11 @@ export interface Io {
   write?: (text: string) => void;
   serviceHost?: ServiceHost;
   /** Opens an address in the person's browser (annex open). */
-  openUrl?: (url: string) => void;
+  openUrl?: (url: string) => unknown;
 }
+
+const BROWSER_WAIT_MS = 5_000;
+const MACOS_OPEN_WAIT_MS = 60_000;
 
 /** The app's address, signed in when the token can travel in the fragment (never sent over the network). */
 export function openAddress(server: string, token: string | undefined): string {
@@ -60,10 +63,30 @@ export function openAddress(server: string, token: string | undefined): string {
   return url.toString();
 }
 
-function openInBrowser(url: string): void {
-  const [cmd, args] =
-    process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
-  spawn(cmd, args, { stdio: "ignore", detached: true }).unref();
+export function startsWell(command: string, args: string[], waitMs: number): Promise<boolean> {
+  return new Promise((done) => {
+    const child = spawn(command, args, { stdio: "ignore", detached: true });
+    const stillRuns = setTimeout(() => done(true), waitMs);
+    const ended = (worked: boolean) => {
+      clearTimeout(stillRuns);
+      done(worked);
+    };
+    child.once("error", () => ended(false)).once("exit", (code) => ended(code === 0));
+    child.unref();
+  });
+}
+
+export function browserCommand(platform: NodeJS.Platform, url: string): { program: string; args: string[]; waitMs: number } {
+  if (platform === "darwin") return { program: "open", args: [url], waitMs: MACOS_OPEN_WAIT_MS };
+  if (platform === "win32") return { program: "rundll32", args: ["url.dll,FileProtocolHandler", url], waitMs: BROWSER_WAIT_MS };
+  return { program: "xdg-open", args: [url], waitMs: BROWSER_WAIT_MS };
+}
+
+async function openInBrowser(url: string): Promise<boolean> {
+  const { program, args, waitMs } = browserCommand(process.platform, url);
+  const startedWell = await startsWell(program, args, waitMs);
+  const exitCodeSaysNothing = process.platform === "win32";
+  return startedWell || exitCodeSaysNothing;
 }
 
 type Print = (text: string) => void;
@@ -430,9 +453,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const { command, server, token: flag, json } = parseInvocation(argv, io.env);
     if (command.name === "install" || command.name === "uninstall") {
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
-      const lines = await runServiceCommand(host, command);
-      const print = json ? () => undefined : (text: string) => io.out(printable(text));
-      lines.forEach(print);
+      const print = (text: string) => io.out(printable(text));
+      const lines = await runServiceCommand(json ? host : { ...host, show: print }, command);
+      if (!json) lines.forEach(print);
       if (json) io.out(JSON.stringify({ [command.name]: lines }, null, 2));
       return EXIT_OK;
     }
@@ -443,7 +466,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const out = json ? io.out : (text: string) => io.out(printable(text));
     if (command.name === "open") {
       const signedIn = token !== undefined && isLoopbackServer(server);
-      (io.openUrl ?? openInBrowser)(openAddress(server, token));
+      const opened = await (io.openUrl ?? openInBrowser)(openAddress(server, token));
+      if (opened === false) throw new RequestError(`No browser could be opened here. Open ${new URL(server).origin} in one yourself and sign in with a token${isLoopbackServer(server) ? ": annex token says where the owner token is" : ""}.`);
       out(signedIn ? `Opened ${new URL(server).origin} in your browser, signed in.` : `Opened ${new URL(server).origin} in your browser. It is not on this machine, so sign in there with a token.`);
       return EXIT_OK;
     }

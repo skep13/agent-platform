@@ -23,7 +23,7 @@ function readExactly(real: string, given: string): string {
   const fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const [opened, there] = [fstatSync(fd), statSync(real)];
-    if (realpathSync(real) !== real || opened.ino !== there.ino || opened.dev !== there.dev || !opened.isFile()) throw new AnnexError(`${given} changed while it was being read`);
+    if (realpathSync.native(real) !== real || opened.ino !== there.ino || opened.dev !== there.dev || !opened.isFile()) throw new AnnexError(`${given} changed while it was being read`);
     if (opened.size > MAX_BYTES) throw new AnnexError(TOO_BIG);
     return readFileSync(fd, "utf8");
   } finally {
@@ -44,8 +44,8 @@ function pickFiles(args: Record<string, unknown>, ctx: ToolContext): PickedFile[
     refuseHidden(path);
     const file = resolveInside(ctx.root, path);
     if (!statSync(file, { throwIfNoEntry: false })?.isFile()) throw new AnnexError(`there is no file ${given}`);
-    const real = realpathSync(file);
-    const inProject = relative(realpathSync(ctx.root), real).split(sep).join("/");
+    const real = realpathSync.native(file);
+    const inProject = relative(realpathSync.native(ctx.root), real).split(sep).join("/");
     refuseHidden(inProject);
     const content = readExactly(real, given);
     bytes += Buffer.byteLength(content);

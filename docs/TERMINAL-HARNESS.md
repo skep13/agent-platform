@@ -40,7 +40,7 @@ Bootstrap on CachyOS:
 ```bash
 sudo pacman -S --needed git nodejs npm bubblewrap podman ripgrep
 git clone https://github.com/skep13/agent-platform && cd agent-platform
-npm install && npm run check
+npm ci && npm run check
 ```
 
 ## Pieces

@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { assertGitTrusted, findGitFolders, holdGitIn, NO_DIFF_PROGRAMS, runHardenedGit, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
+import { assertGitTrusted, findGitFolders, GitDidNotAnswer, holdGitIn, NO_DIFF_PROGRAMS, runHardenedGit, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
 
 /**
  * A job's own copy of a repository: a git worktree on a new branch, so edits never touch the
@@ -135,11 +135,24 @@ const slug = (id: string) => id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "jo
 /** A new id for a chat's working copy: a copy's name keeps 12 characters of it, so all that tells two apart has to fit in them. */
 export const newChatCopyId = (): string => `chat${randomBytes(4).toString("hex")}`;
 
+function assertReachable(repo: string): void {
+  try {
+    statSync(repo);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EACCES" || code === "EPERM") {
+      throw new Error(`The account the core runs as may not open the workspace "${repo}". A core from annex install --system cannot see your home folder: put the repository in its shared folder and point tasks.workspace there (docs/SERVICE.md).`);
+    }
+    throw new Error(`The workspace "${repo}" does not exist.`);
+  }
+}
+
 /** Makes the worktree for a job. The repository must be a git repository with at least one commit. */
 export async function createSandbox(repo: string, taskId: string, sandboxesDir: string, signal?: AbortSignal): Promise<Sandbox> {
-  if (!existsSync(repo)) throw new Error(`The workspace "${repo}" does not exist.`);
+  assertReachable(repo);
   assertGitTrusted(repo);
-  const top = resolve((await git(repo, ["rev-parse", "--show-toplevel"], signal).catch(() => {
+  const top = resolve((await git(repo, ["rev-parse", "--show-toplevel"], signal).catch((e: unknown) => {
+    if (e instanceof GitDidNotAnswer) throw new Error(`Git could not look at the workspace "${repo}": ${e.message}`);
     throw new Error(`The workspace "${repo}" is not a git repository.`);
   })).trim());
   const base = (await git(top, ["rev-parse", "--verify", "HEAD"], signal).catch(() => {

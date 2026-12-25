@@ -7,7 +7,7 @@ change you agree to license it under [Apache 2.0](LICENSE), and to the [code of 
 ## Setup
 
 1. Install Node 22 or newer.
-2. `npm install`
+2. `npm ci`
 3. `cp config.example.yaml config.yaml` and point it at a model server you can
    reach. A local Ollama works: `ollama serve`, then use the `local` provider
    in the example.

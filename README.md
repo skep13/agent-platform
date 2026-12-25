@@ -25,6 +25,8 @@ git checkout <tag>
 sh scripts/install.sh --ref <tag> --service
 ```
 
+On Windows, follow [these steps](docs/SERVICE.md#windows) instead.
+
 Then run `annex chat`. The command is still called `annex`, Oriel's earlier name.
 To run it all day on a server or in a virtual machine and open it on your phone, use the ready-made image:
 [docs/CONTAINER.md](docs/CONTAINER.md).
@@ -39,7 +41,7 @@ To run a network of your own, see [docs/HOSTING.md](docs/HOSTING.md).
 ## Work on the code
 
 ```bash
-npm install
+npm ci
 cp config.example.yaml config.yaml   # then point it at your model servers
 npm run dev                          # core on :4400, web page on :5173
 npm run check                        # what CI runs

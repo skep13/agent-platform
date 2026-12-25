@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createInterface } from "node:readline";
 import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -18,6 +19,7 @@ const RESTART_DELAY_SECONDS = 5;
 const START_LIMIT_INTERVAL_SECONDS = 60;
 const START_LIMIT_BURST = 5;
 const LAUNCHD_THROTTLE_SECONDS = 10;
+const LAUNCHD_NO_SUCH_DOMAIN = 125;
 const UNLOAD_POLL_ATTEMPTS = 20;
 const UNLOAD_POLL_INTERVAL_MS = 250;
 export const ENV_FILE_HEADER = "# One NAME='value' per line, in single quotes, with no export. Read the same by systemd and macOS.\n";
@@ -29,7 +31,9 @@ export interface RunResult {
   output: string;
 }
 
-export type CommandRunner = (command: string, args: string[]) => Promise<RunResult>;
+export type ShowLine = (line: string) => void;
+
+export type CommandRunner = (command: string, args: string[], show?: ShowLine) => Promise<RunResult>;
 
 export interface ServiceHost {
   platform: NodeJS.Platform;
@@ -41,6 +45,7 @@ export interface ServiceHost {
   cwd: string;
   run: CommandRunner;
   sleep: (ms: number) => Promise<void>;
+  show?: ShowLine;
   systemUnitPath?: string;
 }
 
@@ -60,16 +65,24 @@ export interface Service {
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
-export const runCommand: CommandRunner = (command, args) =>
+export const runCommand: CommandRunner = (command, args, show) =>
   new Promise((done) => {
-    execFile(command, args, { encoding: "utf8" }, (error, stdout, stderr) => {
-      const output = `${stdout}${stderr}`.trim();
+    const child = execFile(command, args, { encoding: "utf8", ...(show ? { maxBuffer: Infinity } : {}) }, async (error, stdout, stderr) => {
+      if (child.pid !== undefined) await allShown;
+      const output = `${show ? "" : stdout}${stderr}`.trim();
       if (!error) return done({ status: 0, output });
       const code = (error as NodeJS.ErrnoException).code;
       if (typeof code === "number") return done({ status: code, output });
       done({ status: 127, output: output || error.message });
     });
+    const allShown = show && child.stdout ? showLines(child.stdout, show) : Promise.resolve();
   });
+
+function showLines(stream: NodeJS.ReadableStream, show: ShowLine): Promise<void> {
+  return new Promise((done) => {
+    createInterface({ input: stream }).on("line", show).once("close", done);
+  });
+}
 
 export function defaultServiceHost(env: Record<string, string | undefined>, cwd: string): ServiceHost {
   return {
@@ -217,7 +230,11 @@ export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | un
 }
 
 export function manualStartMessage(host: ServiceHost, command: string): string {
-  return `annex ${command} is not supported on ${host.platform === "win32" ? "Windows" : host.platform} yet.\nStart the core by hand from ${nativeDirname(nativeDirname(host.corePath))}:\n  node dist/main.js`;
+  const isWindows = host.platform === "win32";
+  const unsupported = `annex ${command} is not supported on ${isWindows ? "Windows" : host.platform} yet`;
+  const ownAccount = isWindows ? [`For the service under its own account: annex.cmd ${command} --system`] : [];
+  if (command.startsWith("uninstall")) return [`${unsupported}. annex install makes nothing there, so there is nothing to remove.`, ...ownAccount].join("\n");
+  return [`${unsupported}.`, `Start the core by hand from ${nativeDirname(nativeDirname(host.corePath))}:`, "  node dist/main.js", ...ownAccount].join("\n");
 }
 
 export function chooseConfigPath(host: ServiceHost, config: string | undefined): { path: string | undefined; fromEnv: boolean } {
@@ -242,11 +259,12 @@ export function planService(host: ServiceHost, configPath: string | undefined, c
 export const launchdDomain = (host: ServiceHost) => `gui/${host.uid}`;
 const launchdTarget = (host: ServiceHost, label = LAUNCHD_LABEL) => `${launchdDomain(host)}/${label}`;
 
-export async function runChecked(host: ServiceHost, command: string, args: string[]): Promise<void> {
+export async function runChecked(host: ServiceHost, command: string, args: string[], expected: number[] = [0]): Promise<number> {
   const result = await host.run(command, args);
-  if (result.status !== 0) {
+  if (!expected.includes(result.status)) {
     throw new RequestError(`${[command, ...args].join(" ")} failed with exit status ${result.status}${result.output ? `: ${result.output}` : ""}`);
   }
+  return result.status;
 }
 
 export async function writeReplacing(path: string, content: string): Promise<void> {
@@ -388,9 +406,14 @@ export async function installService(host: ServiceHost, options: InstallOptions)
     ];
   }
   await unloadLaunchAgent(host);
-  await runChecked(host, "launchctl", ["bootstrap", launchdDomain(host), service.filePath]);
+  const started = await runChecked(host, "launchctl", ["bootstrap", launchdDomain(host), service.filePath], host.uid === 0 ? [0] : [0, LAUNCHD_NO_SUCH_DOMAIN]);
   return [
-    `Installed ${service.filePath} and started it. It runs as your own user and starts when you log in.`,
+    ...(started === LAUNCHD_NO_SUCH_DOMAIN
+      ? [
+          `Installed ${service.filePath}, but it does not run yet. Nobody is signed in at this Mac's screen as you, and macOS starts it only there: it starts when you sign in.`,
+          "For a Mac nobody signs in to, run annex uninstall, then sudo annex install --system.",
+        ]
+      : [`Installed ${service.filePath} and started it. It runs as your own user and starts when you log in.`]),
     `Logs: ${join(service.logDir!, "annex.log")}`,
     ...common,
   ];

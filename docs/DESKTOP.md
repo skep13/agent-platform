@@ -76,7 +76,7 @@ permission.
 Needs Rust, the Tauri prerequisites for your system, and Node 22 or later.
 
 ```bash
-npm install
+npm ci
 npm run build                                   # libraries, core, adapters, cli and web
 npm -w @agent-platform/desktop run build         # bundles the core, then builds Oriel.app
 ```

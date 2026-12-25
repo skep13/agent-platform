@@ -46,11 +46,11 @@ export function resolveInside(root: string, given: string): string {
     if (isLink(probe)) throw new Error(`"${given}" is a link to something that does not exist.`);
     probe = dirname(probe);
   }
-  const followed = join(realpathSync(probe), relative(probe, abs));
+  const followed = join(realpathSync.native(probe), relative(probe, abs));
   if (!inside(realRoot, realpathSync(probe))) throw new Error(`"${given}" leads outside the job's folder.`);
   const first = relative(realRoot, abs).split(sep)[0];
   if (isKeptFromCommands(followed)) throw new Error("That folder is off limits.");
-  if (isGitFolderName(first) || isGitFolderName(relative(realRoot, followed).split(sep)[0])) throw new Error("The .git folder is off limits.");
+  if (isGitFolderName(first) || isGitFolderName(relative(realpathSync.native(root), followed).split(sep)[0])) throw new Error("The .git folder is off limits.");
   return abs;
 }
 

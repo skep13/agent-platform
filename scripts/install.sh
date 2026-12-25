@@ -12,6 +12,7 @@ BIN="${ORIEL_BIN:-$HOME/.local/bin}"
 CONFIG_HOME="$HOME/.annex"
 WORKSPACE="$HOME/annex-files"
 PORT="${ORIEL_PORT:-4400}"
+TRY_SECONDS="${ORIEL_TRY_SECONDS:-600}"
 SERVICE=0
 TRY=0
 MARK=".installed-by-install-sh"
@@ -30,7 +31,7 @@ TRY_CORE='
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-const home = process.argv[1];
+const [, home, seconds] = process.argv;
 const port = await new Promise((done) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => done(port)); }); });
 writeFileSync(`${home}/config.yaml`, `server:\n  host: 127.0.0.1\n  port: ${port}\n  auth: token\ndataDir: ./data\n`);
 const core = spawn(process.execPath, ["dist/main.js"], { env: { PATH: process.env.PATH, HOME: home, AGENT_PLATFORM_CONFIG: `${home}/config.yaml` }, stdio: ["ignore", "ignore", "pipe"] });
@@ -38,14 +39,17 @@ let said = "", over = false;
 core.stderr.on("data", (d) => { said = (said + d).slice(-2000); });
 core.once("exit", () => { over = true; });
 let ok = false;
-for (let i = 0; i < 60 && !ok && !over; i++) {
+for (const end = Date.now() + Number(seconds) * 1000; Date.now() < end && !ok && !over; ) {
   await new Promise((r) => setTimeout(r, 500));
   ok = await fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.ok, () => false);
 }
+const why = over ? "" : `no answer within ${seconds} seconds\n`;
 core.kill();
 if (!over) await new Promise((r) => { core.once("exit", r); setTimeout(() => { core.kill("SIGKILL"); r(); }, 5000).unref(); });
-if (!ok) { console.error(said.trim()); process.exit(1); }
+if (!ok) { console.error(why + said.trim()); process.exit(1); }
 '
+
+is_waiting_for_a_sign_in() { [ "$(uname -s)" = Darwin ] && ! launchctl print "gui/$(id -u)/ai.annex.core" >/dev/null 2>&1; }
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'install: %s\n' "$*" >&2; exit 1; }
@@ -88,7 +92,7 @@ try_work() {
     (cd "$WORK/packages/core" && AGENT_PLATFORM_CONFIG="$CONFIG" "$NODE" --input-type=module -e "$READ_CONFIG") || fail "the new version cannot read $CONFIG. Nothing was changed."
   fi
   TRIAL="$(mktemp -d)"
-  if ! (cd "$WORK/packages/core" && HOME="$TRIAL" "$NODE" --input-type=module -e "$TRY_CORE" "$TRIAL"); then
+  if ! (cd "$WORK/packages/core" && HOME="$TRIAL" "$NODE" --input-type=module -e "$TRY_CORE" "$TRIAL" "$TRY_SECONDS"); then
     rm -rf "$TRIAL"
     fail "the new version did not start. Nothing was changed."
   fi
@@ -122,7 +126,7 @@ done
 [ "$(id -u)" != 0 ] || fail "run this as yourself, not as root. It installs for your own user and never needs sudo."
 case "$(uname -s)" in
   Linux|Darwin) ;;
-  *) fail "this script is for Linux and macOS. On Windows, follow the quick start in README.md." ;;
+  *) fail "this script is for Linux and macOS. On Windows, follow docs/SERVICE.md, under Windows." ;;
 esac
 plain "HOME" "$HOME"
 plain "--dir" "$DIR"
@@ -136,6 +140,7 @@ plain "AGENT_PLATFORM_CONFIG" "$CONFIG"
 case "$REF" in "" | -* | *:*) fail "--ref must be a branch or tag, not \"$REF\"" ;; esac
 case "$REPO" in "" | -*) fail "ORIEL_REPO must be a repository address" ;; esac
 case "$PORT" in "" | 0* | *[!0-9]* | ??????*) PORT=0 ;; esac
+case "$TRY_SECONDS" in "" | 0* | *[!0-9]* | ?????*) fail "ORIEL_TRY_SECONDS must be a whole number from 1 to 9999" ;; esac
 [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || fail "ORIEL_PORT must be a whole number from 1 to 65535"
 
 # ---- what it needs
@@ -194,9 +199,9 @@ write_command() { # name, script
 write_command annex "#!/bin/sh
 # $MARK: the annex command from $DIR. Run install.sh again to update.
 : \"\${AGENT_PLATFORM_CONFIG:=$CONFIG}\"
-: \"\${ANNEX_DATA_DIR:=$CONFIG_HOME/data}\"
+: \"\${ANNEX_INSTALL_DATA_DIR:=$CONFIG_HOME/data}\"
 : \"\${ANNEX_SERVER:=http://127.0.0.1:$PORT}\"
-export AGENT_PLATFORM_CONFIG ANNEX_DATA_DIR ANNEX_SERVER
+export AGENT_PLATFORM_CONFIG ANNEX_INSTALL_DATA_DIR ANNEX_SERVER
 exec \"$NODE\" \"$DIR/packages/cli/dist/main.js\" \"\$@\""
 write_command annex-core "#!/bin/sh
 # $MARK: starts the core from $DIR in this terminal. Ctrl-C stops it.
@@ -253,9 +258,16 @@ say ""
 say "Installed. Commands: $BIN/annex and $BIN/annex-core"
 case ":$PATH:" in
   *":$BIN:"*) ;;
-  *) say "Add $BIN to your PATH to use them by name, for example: echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.profile" ;;
+  *)
+    case "${SHELL:-}" in
+      */zsh) profile="~/.zprofile" ;;
+      *) profile="~/.profile" ;;
+    esac
+    say "Add $BIN to your PATH to use them by name, for example: echo 'export PATH=\"$BIN:\$PATH\"' >> $profile" ;;
 esac
-if [ "$SERVICE" = 1 ]; then
+if [ "$SERVICE" = 1 ] && is_waiting_for_a_sign_in; then
+  say "The core starts when you sign in at this Mac's screen. To start it now, in this terminal: annex-core"
+elif [ "$SERVICE" = 1 ]; then
   say "The core runs in the background now. Open http://127.0.0.1:$PORT and sign in with: annex open"
 else
   say "Start the core:      annex-core        (or: annex install, to start it on login)"

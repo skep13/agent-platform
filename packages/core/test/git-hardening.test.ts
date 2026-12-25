@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { programBehindAppleStandIn } from "../src/helpers.js";
 import {
   assertGitTrusted,
   distrustGitIn,
@@ -306,5 +307,29 @@ describe("git hardening", () => {
     expect(() => assertGitTrusted(root)).not.toThrow();
     writeFileSync(list, "{ broken");
     expect(() => assertGitTrusted(root)).toThrow(/is fixed or removed/);
+  });
+});
+
+describe("git on a Mac, where /usr/bin/git is Apple's stand-in", () => {
+  const program = (path: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "#!/bin/sh\n");
+    chmodSync(path, 0o755);
+    return path;
+  };
+
+  it("starts the program behind it, since the stand-in checks Xcode's licence at every start in an empty home folder", () => {
+    const top = folder();
+    const git = program(join(top, "chosen/usr/bin/git"));
+    program(join(top, "other/usr/bin/git"));
+    expect(programBehindAppleStandIn("/usr/bin/git", [join(top, "missing"), join(top, "chosen"), join(top, "other")])).toBe(git);
+  });
+
+  it("leaves other programs, and a stand-in with nothing behind it, as they are", () => {
+    const top = folder();
+    program(join(top, "chosen/usr/bin/git"));
+    expect(programBehindAppleStandIn("/usr/local/bin/git", [join(top, "chosen")])).toBe("/usr/local/bin/git");
+    expect(programBehindAppleStandIn("/usr/bin/gh", [join(top, "chosen")])).toBe("/usr/bin/gh");
+    expect(programBehindAppleStandIn("/usr/bin/git", [])).toBe("/usr/bin/git");
   });
 });

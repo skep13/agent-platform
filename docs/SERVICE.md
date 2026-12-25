@@ -15,6 +15,9 @@ There are two ways to run the core in the background:
 - `annex install` writes the service file, reloads and (re)starts it. Run it
   again to replace and reload. It refuses to replace a file of the same name
   that it did not make, unless you pass `--force`.
+- On a Mac where nobody is signed in at the screen, over ssh for example, it
+  writes the file and says that the core starts at the next sign-in there. For a
+  Mac nobody signs in to, use `sudo annex install --system`.
 - `annex install --print` shows the service file and the env file path and
   writes nothing.
 - `annex install --config <file>` sets `AGENT_PLATFORM_CONFIG` for the service.
@@ -259,8 +262,10 @@ RestrictSUIDSGID=yes
 
 How the CLI finds the token: `annex` reads `ANNEX_TOKEN`, then
 `$ANNEX_DATA_DIR/owner-token`, then `$XDG_CONFIG_HOME/annex/owner-token` and
-`~/.config/annex/owner-token`, then `./data/owner-token`, the last three only
-for a server on this machine. The two copies in the config folder are read
+`~/.config/annex/owner-token`, then the data folder of the install script's own
+core (`$ANNEX_INSTALL_DATA_DIR`, which its `annex` command sets), then
+`./data/owner-token`, all but the first only for a server on this machine. So a
+token left from the time the core ran as you does not get in the way. The two copies in the config folder are read
 only for port 4400, the service's default, so a development core on another
 port never gets the service's token; if you move the service to another port,
 set `ANNEX_TOKEN`. If your config turns auth off or moves `dataDir`, there is
@@ -303,6 +308,11 @@ daemon, run `sudo bash scripts/move-core-to-agent.sh --undo` first.
 | Shared folder | `/Users/Shared/annex/work` (yours, group `_annex`, mode 0770). Its parent `/Users/Shared/annex` is root-owned, mode 0755, because `/Users/Shared` is writable by everyone: anyone could plant a link there, and nobody but root can change the parent. Install refuses if `/Users`, `/Users/Shared`, the parent or the folder is a link, not a folder or has the wrong owner, makes them with plain `mkdir`, changes them only with `chown -h` and `chmod -h`, and checks them again after. Because macOS has no setgid folders, you and `_annex` each get two access list entries: one on the folder itself without the right to delete or rename it, and one inherited only by what is inside, with full rights. Install resets the folder's access list to these entries each time. Git in the service trusts repositories there when the git the service runs is 2.46 or later; install checks that git as `_annex` with the daemon's PATH. Apple's `/usr/bin/git` (first on that PATH) is older, so install prints the command to trust each repository you add. The core also uses this folder for files dropped on the web page |
 | Service | `/Library/LaunchDaemons/ai.annex.core.plist`: `UserName` and `GroupName` `_annex`, `RunAtLoad`, `KeepAlive` after a failed exit, a 10 second throttle, `Umask` 7, logs in `/var/log/annex/annex.log`. `/var/log/annex` is root-owned, mode 0755, and only `annex.log` belongs to `_annex`, so the account cannot plant a link where launchd opens the log. Install clears `uchg` and `uappnd` on the old log, moves it to `annex.log.1`, and puts a new file made under a fresh name in its place, rather than changing or truncating the old file. The folder's access list is cleared. Purge clears `uchg` and `uappnd` before it removes the folder. The job is enabled before it is loaded. The install script sets `PATH` to `/usr/bin:/bin:/usr/sbin:/sbin` first, so it never runs tools from your own PATH as root |
 | Token | Once the core answers, a copy of its owner token goes to `~/.config/annex/owner-token` (yours, 0600) |
+
+Point `tasks.workspace` at a repository in `/Users/Shared/annex/work` and run
+install again: the service cannot open your home folder (macOS makes it
+closed to other accounts), so chats and coding jobs cannot use a repository
+there.
 
 Install marks what it made with `/etc/annex/.annex-install`. An existing
 `_annex` account or group, `/var/lib/annex`, `/etc/annex` or `/var/log/annex`
@@ -442,7 +452,37 @@ is readable by `_annex`: launchd has no way to load it as root first.
 
 ### Windows
 
-Tried on a Windows 10 Pro virtual machine (Windows PowerShell 5.1) on
+You need git and Node 22 or newer. In Windows PowerShell, in a folder of your own profile:
+
+```powershell
+git clone https://github.com/skep13/agent-platform.git
+cd agent-platform
+npm.cmd ci
+npm.cmd run build
+npm.cmd link -w @agent-platform/cli
+copy config.example.yaml config.yaml
+```
+
+Type `npm.cmd` and `annex.cmd`, as here: unless you changed its policy, PowerShell refuses plain `npm` and `annex`
+because "running scripts is disabled on this system". Leave the policy as it is. In `cmd` both forms work.
+
+Point `config.yaml` at your model servers, then choose how the core runs:
+
+- **By hand, as you.** `cd packages\core`, then `node dist/main.js`. In a second window, in the `agent-platform` folder,
+  `annex.cmd open` opens the page signed in, and `annex.cmd doctor` checks the install. Ctrl+C stops the core. Your data is in
+  `agent-platform\data`.
+- **From boot, under its own account.** `annex.cmd install --system`, in a PowerShell opened with *Run as administrator*. The
+  rest of this section is about that. It uses port 4400 too, so stop a core you started by hand first. It starts with data of
+  its own, in `%ProgramData%\Annex`.
+
+To update: stop the core, `git pull`, `npm.cmd ci`, `npm.cmd run build`, and start it (or run the install line) again. Your data
+and `config.yaml` stay. To remove a core you ran by hand: stop it, `npm.cmd rm -g @agent-platform/cli`, and delete the
+`agent-platform` folder, with your data in it, and `.annex` in your profile folder.
+
+Commands can't be sandboxed on Windows: `annex doctor` shows `FIX  Sandbox`, scheduled jobs and chat apps can only read
+and search, and [no secret can be stored](SECRETS.md).
+
+The own-account service was tried on a Windows 10 Pro virtual machine (Windows PowerShell 5.1) on
 2026-12-13, with every step of the test list in
 [COLLABORATION.md](COLLABORATION.md) except a real GitHub push, which
 followed on 2026-12-18: `annex pr` pushed a coding job's branch from
@@ -457,7 +497,7 @@ PowerShell 7 (`pwsh`) it refuses too. `--print` shows the PowerShell script
 and changes nothing; to run a checked copy yourself:
 
 ```
-annex install --system --print > annex-install.ps1
+annex.cmd install --system --print > annex-install.ps1
 powershell -ExecutionPolicy Bypass -File annex-install.ps1
 ```
 
@@ -677,7 +717,7 @@ installs `main` as it is that day, not the tag you checked out.
   and `annex-core`, which starts the core in the terminal. Both default
   `AGENT_PLATFORM_CONFIG` to the config of the install: your own if that
   variable is set when the script runs, else `~/.annex/config.yaml`; `annex` also defaults
-  `ANNEX_DATA_DIR` to `~/.annex/data`, so it finds the owner token from any
+  `ANNEX_INSTALL_DATA_DIR` to `~/.annex/data`, so it finds the owner token from any
   folder, and `ANNEX_SERVER` to the port in the config.
 - It writes `~/.annex/config.yaml` only when it is missing and
   `AGENT_PLATFORM_CONFIG` is not set: token auth on 127.0.0.1, port 4400
@@ -686,7 +726,8 @@ installs `main` as it is that day, not the tag you checked out.
   The desktop app reads and writes the same file, so the two share one core.
 - `--service` runs `annex install` at the end, so the core starts on login.
 - `--try` starts a new version once on the side, with an empty home and a free port, and reads your config with it. If either
-  fails, nothing is changed. The core uses this when it updates itself, which it does from release tags every six hours
+  fails, nothing is changed. The new version gets ten minutes to answer (`ORIEL_TRY_SECONDS`), since a first start
+  from a slow disk can take minutes. The core uses this when it updates itself, which it does from release tags every six hours
   unless you switch it off in Settings, then Updates.
 - Run it again with a newer tag to update: it fetches `--ref`, builds
   it in a folder beside the installed one and puts it in place once that worked,

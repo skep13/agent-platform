@@ -3,6 +3,7 @@ import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { USAGE } from "../src/args.js";
 import type { CommandRunner, ServiceHost } from "../src/install.js";
 import {
   buildMacDaemonPlist,
@@ -81,6 +82,15 @@ beforeEach(() => {
 afterEach(() => {
   if (process.platform === "darwin") execFileSync("chflags", ["-R", "nouchg", realRoot]);
   rmSync(realRoot, { recursive: true, force: true });
+});
+
+describe("the help on the own-account service", () => {
+  it("names macOS, where it runs as _annex", () => {
+    const entry = USAGE.slice(USAGE.indexOf("install --system [--print]"), USAGE.indexOf("uninstall --system [--purge]"));
+    expect(entry).toMatch(/Linux and macOS/);
+    expect(entry).toContain(`(${MAC_ACCOUNT} on macOS)`);
+    expect(entry).toMatch(/Windows/);
+  });
 });
 
 describe("the LaunchDaemon plist", () => {

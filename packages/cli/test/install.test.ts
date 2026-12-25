@@ -289,6 +289,21 @@ describe("annex install on macOS", () => {
     expect((await install(hostFor("darwin"))).code).toBe(1);
   });
 
+  it("keeps the service for the next sign-in when nobody is signed in at the screen, and says so in plain words", async () => {
+    statuses = { "launchctl bootout": 125, "launchctl bootstrap": 125 };
+    const r = await install(hostFor("darwin"));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Nobody is signed in at this Mac's screen as you");
+    expect(r.out).toContain("sudo annex install --system");
+    expect(r.out).not.toContain("and started it");
+    expect(existsSync(join(root, "home", "Library", "LaunchAgents", "ai.annex.core.plist"))).toBe(true);
+  });
+
+  it("fails for root when there is no screen session, since root never signs in there", async () => {
+    statuses = { "launchctl bootout": 125, "launchctl bootstrap": 125 };
+    expect((await install({ ...hostFor("darwin"), uid: 0 })).code).toBe(1);
+  });
+
   it("refuses to replace a plist it did not make, unless --force", async () => {
     const path = join(root, "home/Library/LaunchAgents/ai.annex.core.plist");
     mkdirSync(join(root, "home/Library/LaunchAgents"), { recursive: true });
@@ -395,11 +410,19 @@ describe("unsupported platforms", () => {
         const r = await cli(args, null, { serviceHost: hostFor(platform) });
         expect(r.code).toBe(1);
         expect(r.err).toContain(`annex ${args[0]} is not supported`);
-        expect(r.err).toContain("node dist/main.js");
+        expect(r.err.includes("node dist/main.js")).toBe(args[0] === "install");
+        expect(r.err.includes("nothing to remove")).toBe(args[0] === "uninstall");
       }
       expect(calls).toEqual([]);
     });
   }
+
+  it("names the own-account service on Windows, in the form PowerShell runs by default", async () => {
+    for (const command of ["install", "uninstall"]) {
+      const r = await cli([command], null, { serviceHost: hostFor("win32") });
+      expect(r.err).toContain(`annex.cmd ${command} --system`);
+    }
+  });
 });
 
 describe("annex uninstall", () => {

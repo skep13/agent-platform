@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SYSTEM_UNIT_PATH, type CommandRunner, type ServiceHost } from "../src/install.js";
+import { runCommand, SYSTEM_UNIT_PATH, type CommandRunner, type ServiceHost } from "../src/install.js";
 import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, CONFIG_READER, refusePerUserServices, refuseLinkedToken, refuseUnsafeConfig, SHARED_WORK_DIR, SYSTEM_HOME } from "../src/system-service.js";
 import { buildMacInstallScript } from "../src/system-service-macos.js";
 import { cli } from "./harness.js";
@@ -446,6 +446,50 @@ describe("annex install --system", () => {
     const r = await run(["install", "--system"], host);
     expect(r.code).toBe(1);
     expect(r.err).toContain("useradd: permission denied");
+  });
+
+  it("shows each step while the script still runs, and shows it once", async () => {
+    const out: string[] = [];
+    let endScript = () => {};
+    const untilEnd = new Promise<void>((done) => (endScript = done));
+    const runSteps: CommandRunner = async (_command, _args, show) => {
+      show?.("1/6 Making the account");
+      await untilEnd;
+      return { status: 0, output: show ? "" : "1/6 Making the account" };
+    };
+    const running = cli(["install", "--system"], null, { serviceHost: asRoot({ run: runSteps }), out: (text) => out.push(text) });
+    await new Promise((done) => setTimeout(done, 20));
+    const shownWhileRunning = [...out];
+    endScript();
+    expect((await running).code).toBe(0);
+    expect(shownWhileRunning).toEqual(["1/6 Making the account"]);
+    expect(out).toEqual(["1/6 Making the account"]);
+  });
+
+  it("keeps the steps out of --json's own lines", async () => {
+    const runSteps: CommandRunner = async (_command, _args, show) => ({ status: 0, output: show ? "" : "1/6 Making the account" });
+    const r = await run(["install", "--system", "--json"], asRoot({ run: runSteps }));
+    expect(JSON.parse(r.out)).toEqual({ install: ["1/6 Making the account"] });
+  });
+
+  it.skipIf(onWindows)("hands over a program's lines as they come and keeps only its errors for the end", async () => {
+    const shown: string[] = [];
+    const result = await runCommand("/bin/sh", ["-c", "echo one; printf 'tw'; sleep 0.1; echo o; printf three; echo wrong >&2; exit 3"], (line) => shown.push(line));
+    expect(shown).toEqual(["one", "two", "three"]);
+    expect(result).toEqual({ status: 3, output: "wrong" });
+  });
+
+  it.skipIf(onWindows)("ends after a script that says more than a megabyte", async () => {
+    let shown = 0;
+    const result = await runCommand("/bin/sh", ["-c", "yes 0123456789012345678901234567890 | head -n 60000"], () => { shown += 1; });
+    expect(result.status).toBe(0);
+    expect(shown).toBe(60000);
+  });
+
+  it("answers when the program cannot start at all", async () => {
+    const result = await runCommand(nativeJoin(root, "no-such-program"), [], () => undefined);
+    expect(result.status).toBe(127);
+    expect(result.output).toContain("ENOENT");
   });
 
   it("refuses before running when the core is not built", async () => {

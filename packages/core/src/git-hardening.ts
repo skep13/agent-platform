@@ -1,7 +1,7 @@
 import { execFile, type ExecFileException } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync, type Dirent } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { helperProgram, HELPER_LANGUAGE } from "./helpers.js";
 import { commandsNeedShield, shield } from "./jail.js";
 import { noteBriefHelper } from "./running.js";
@@ -148,7 +148,7 @@ function shieldedGit(cwd: string, args: readonly string[], overrides: readonly [
   const folders = foldersGitChanges(cwd, opts.pinned);
   const program = helperProgram("git", [cwd, ...folders]);
   const started = shield(program, hardenedGit(args), cwd, { isHelper: true, hasNetwork: args.some((arg) => NETWORK_COMMANDS.has(arg)), writes: [...folders, ...(opts.writes ?? [])] });
-  const base = { PATH: dirname(program), LANG: HELPER_LANGUAGE, ...started.env, ...(opts.indexFile === undefined ? {} : { GIT_INDEX_FILE: opts.indexFile }) };
+  const base = { PATH: process.platform === "darwin" ? [dirname(program), "/usr/bin"].join(delimiter) : dirname(program), LANG: HELPER_LANGUAGE, ...started.env, ...(opts.indexFile === undefined ? {} : { GIT_INDEX_FILE: opts.indexFile }) };
   return { ...started, isShielded: true, env: hardenedGitEnv(base, [...overrides, ...(opts.signIn ?? [])], opts.pinned) };
 }
 
@@ -198,7 +198,15 @@ function outcomeOf(launch: GitStart, cwd: string, opts: HardenedGitOptions): Pro
   });
 }
 
-const gitFailure = (args: readonly string[], { stderr, error }: GitRun): Error => new Error(`git ${args[0]} failed: ${(stderr || error?.message || "").trim().slice(0, 300)}`);
+const GIT_REFUSED = 128;
+
+export class GitDidNotAnswer extends Error {}
+
+function gitFailure(args: readonly string[], { stderr, error }: GitRun): Error {
+  const said = stderr.trim() || (error?.killed ? "it took too long or was stopped" : (error?.message ?? ""));
+  const Failure = error?.code === GIT_REFUSED ? Error : GitDidNotAnswer;
+  return new Failure(`git ${args[0]} failed: ${said.trim().slice(0, 300)}`);
+}
 
 async function execGit(cwd: string, args: readonly string[], opts: HardenedGitOptions): Promise<string> {
   const run = await captureGit(cwd, args, [], opts);

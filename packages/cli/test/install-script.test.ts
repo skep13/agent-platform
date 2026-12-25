@@ -183,6 +183,44 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
   });
 
   it.each([
+    ["Darwin", "/bin/zsh", "~/.zprofile"],
+    ["Darwin", "/bin/bash", "~/.profile"],
+    ["Linux", "/usr/bin/zsh", "~/.zprofile"],
+    ["Linux", "", "~/.profile"],
+  ])("on %s with the shell %j, says to put the commands on the PATH in %s, which that shell reads", (system, shell, file) => {
+    const r = machine({ uname: `echo ${system}` }).run([], { SHELL: shell });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`:$PATH"' >> ${file}\n`);
+  });
+
+  it("names its data folder as the install's, so it does not outrank the own-account service's token as ANNEX_DATA_DIR would", () => {
+    const m = machine();
+    expect(m.run().code).toBe(0);
+    const command = readFileSync(m.annex, "utf8");
+    expect(command).toContain(`: "\${ANNEX_INSTALL_DATA_DIR:=${posix(m.home)}/.annex/data}"`);
+    expect(command).toMatch(/^export .*ANNEX_INSTALL_DATA_DIR/m);
+    expect(command).not.toMatch(/ANNEX_DATA_DIR/);
+  });
+
+  it.each([
+    [0, "The core runs in the background now."],
+    [113, "The core starts when you sign in at this Mac's screen."],
+  ])("with --service on a Mac where launchctl answers %i for the service, says: %s", (status, said) => {
+    const r = machine({ uname: "echo Darwin", launchctl: `[ "$*" = "print gui/1000/ai.annex.core" ] && exit ${status}` }).run(["--service"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(said);
+    expect(r.out.includes("The core runs in the background now.")).toBe(status === 0);
+  });
+
+  it("sends Windows users to steps that exist, as the guide does", () => {
+    const manual = (path: string) => readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), "utf8");
+    expect(manual("docs/SERVICE.md")).toMatch(/^### Windows\r?$/m);
+    expect(source).toContain("On Windows, follow docs/SERVICE.md, under Windows.");
+    expect(manual("guide/guide.md")).toContain("agent-platform/blob/main/docs/SERVICE.md#windows)");
+    for (const text of [source, manual("guide/guide.md")]) expect(text).not.toMatch(/quick[ -]start/);
+  });
+
+  it.each([
     ["a remark after it", "server:\n  port: 45871 # mine\n", "45871"],
     ["other spacing and quotes", 'dataDir: ./data\nserver:\n      auth: token\n      "port":   "45871"\n', "45871"],
     ["the section on one line", "server: { host: 127.0.0.1, port: 45871 }\n", "45871"],
@@ -258,7 +296,7 @@ function published() {
   mkdirSync(join(origin, "scripts"));
   writeFileSync(join(origin, "scripts/uninstall.sh"), readFileSync(fileURLToPath(new URL("../../../scripts/uninstall.sh", import.meta.url))));
   release("one");
-  const install = (ref: string, args: string[] = []) => m.run(["--ref", ref, ...args], { ORIEL_REPO: origin, HOME: m.home });
+  const install = (ref: string, args: string[] = [], env: Record<string, string> = {}) => m.run(["--ref", ref, ...args], { ORIEL_REPO: origin, HOME: m.home, ...env });
   const versions = () => ["version.txt", "node_modules/version.txt", "packages/cli/dist/main.js"].map((file) => (existsSync(join(m.code, file)) ? readFileSync(join(m.code, file), "utf8") : "missing"));
   return { ...m, release, install, versions };
 }
@@ -315,6 +353,22 @@ describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
     expect(m.install("four", ["--try"]).out).toContain("Installed.");
     expect(m.versions()).toEqual(["four", "four", "four"]);
     expect(readFileSync(join(m.code, ".installed-by-install-sh"), "utf8").trim()).toBe(join(m.home, ".local/bin"));
+  }, 60_000);
+
+  it("gives a new version on a slow disk ten minutes to answer, and says when it did not in time", () => {
+    const m = published();
+    const origin = join(m.top, "origin");
+    expect(m.install("one").code).toBe(0);
+    mkdirSync(join(origin, "built-core"), { recursive: true });
+    writeFileSync(join(origin, "packages/core/package.json"), '{"type":"module"}');
+    writeFileSync(join(origin, "built-core/config.js"), "export const loadConfig = () => {};");
+    writeFileSync(join(origin, "built-core/main.js"), "setInterval(() => {}, 1000);");
+    m.release("two");
+    const r = m.install("two", ["--try"], { ORIEL_TRY_SECONDS: "2" });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("no answer within 2 seconds");
+    expect(m.versions()).toEqual(["one", "one", "one"]);
+    expect(source).toContain('TRY_SECONDS="${ORIEL_TRY_SECONDS:-600}"');
   }, 60_000);
 
   it("refuses to update over changes made in its folder, and keeps them", () => {
