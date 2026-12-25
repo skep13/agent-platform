@@ -14,6 +14,9 @@ cp config.example.yaml config.yaml   # then point it at your model servers
 npm run dev                          # core on :4400, web UI on :5173
 ```
 
+In Windows PowerShell type `npm.cmd` and `annex.cmd` for `npm` and `annex` on this page. It refuses the plain names unless
+you changed its policy. More in [SERVICE.md](SERVICE.md#windows).
+
 Open http://localhost:5173. The first start makes the owner token, a file
 called `owner-token` in the data directory (`./data`, mode 0600), and the web
 UI asks you to paste it once. `cat data/owner-token` shows it.

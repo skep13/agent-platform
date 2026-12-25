@@ -25,6 +25,8 @@ git checkout <tag>
 sh scripts/install.sh --ref <tag> --service
 ```
 
+On Windows, follow [these steps](docs/SERVICE.md#windows) instead.
+
 Then run `annex chat`. The command is still called `annex`, Oriel's earlier name.
 To run it all day on a server or in a virtual machine and open it on your phone, use the ready-made image:
 [docs/CONTAINER.md](docs/CONTAINER.md).

@@ -452,7 +452,37 @@ is readable by `_annex`: launchd has no way to load it as root first.
 
 ### Windows
 
-Tried on a Windows 10 Pro virtual machine (Windows PowerShell 5.1) on
+You need git and Node 22 or newer. In Windows PowerShell, in a folder of your own profile:
+
+```powershell
+git clone https://github.com/skep13/agent-platform.git
+cd agent-platform
+npm.cmd ci
+npm.cmd run build
+npm.cmd link -w @agent-platform/cli
+copy config.example.yaml config.yaml
+```
+
+Type `npm.cmd` and `annex.cmd`, as here: unless you changed its policy, PowerShell refuses plain `npm` and `annex`
+because "running scripts is disabled on this system". Leave the policy as it is. In `cmd` both forms work.
+
+Point `config.yaml` at your model servers, then choose how the core runs:
+
+- **By hand, as you.** `cd packages\core`, then `node dist/main.js`. In a second window, in the `agent-platform` folder,
+  `annex.cmd open` opens the page signed in, and `annex.cmd doctor` checks the install. Ctrl+C stops the core. Your data is in
+  `agent-platform\data`.
+- **From boot, under its own account.** `annex.cmd install --system`, in a PowerShell opened with *Run as administrator*. The
+  rest of this section is about that. It uses port 4400 too, so stop a core you started by hand first. It starts with data of
+  its own, in `%ProgramData%\Annex`.
+
+To update: stop the core, `git pull`, `npm.cmd ci`, `npm.cmd run build`, and start it (or run the install line) again. Your data
+and `config.yaml` stay. To remove a core you ran by hand: stop it, `npm.cmd rm -g @agent-platform/cli`, and delete the
+`agent-platform` folder, with your data in it, and `.annex` in your profile folder.
+
+Commands can't be sandboxed on Windows: `annex doctor` shows `FIX  Sandbox`, scheduled jobs and chat apps can only read
+and search, and [no secret can be stored](SECRETS.md).
+
+The own-account service was tried on a Windows 10 Pro virtual machine (Windows PowerShell 5.1) on
 2026-12-13, with every step of the test list in
 [COLLABORATION.md](COLLABORATION.md) except a real GitHub push, which
 followed on 2026-12-18: `annex pr` pushed a coding job's branch from
