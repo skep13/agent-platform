@@ -44,7 +44,49 @@ class Newcomer(LiveHub):
         finally:
             conn.close()
 
-    def test_a_project_written_first_waits_for_its_owners_model(self):
+    def write(self, name, **extra):
+        return self.request("POST", "/api/projects", dict(BODY, **extra), cookie=self.cookies[name])[1]
+
+    def test_without_a_model_one_other_members_model_starts_the_project(self):
+        d = self.write("ann")
+        self.assertFalse(d["waits_for_model"])
+        self.connect("bob")
+        self.room.ensure_project()
+        self.room.work_round(self.store.active_projects())
+        job = self.room.jobs.get(self.acct["bob"]["agent_id"]) or {}
+        self.assertEqual((job.get("kind"), job.get("project_id")), ("plan", d["id"]))
+
+    def test_a_private_project_still_waits_for_its_owners_model(self):
+        d = self.write("ann", visibility="private")
+        self.assertTrue(d["waits_for_model"])
+        self.connect("bob")
+        self.room.ensure_project()
+        self.assertEqual(self.store.project(d["id"])["status"], "queued")
+        self.request("POST", f"/api/projects/{d['id']}/visibility", {"visibility": "members"}, cookie=self.cookies["ann"])
+        self.room.ensure_project()
+        self.assertEqual(self.store.project(d["id"])["status"], "active", "sharing it lets others start")
+
+    def test_made_private_without_a_model_it_gives_up_its_place(self):
+        d = self.write("ann")
+        self.connect("bob")
+        self.room.ensure_project()
+        self.room.work_round(self.store.active_projects())
+        self.request("POST", f"/api/projects/{d['id']}/visibility", {"visibility": "private"}, cookie=self.cookies["ann"])
+        self.room.ensure_project()
+        p = self.store.project(d["id"])
+        self.assertEqual((p["status"], p["waits_model"], self.room.jobs), ("queued", 1, {}))
+        self.connect("ann")
+        self.room.ensure_project()
+        self.assertEqual(self.store.project(d["id"])["status"], "active")
+
+    def test_a_finished_project_made_private_stays_finished(self):
+        d = self.write("ann")
+        self.store.finish_project(d["id"], "done", "")
+        self.request("POST", f"/api/projects/{d['id']}/visibility", {"visibility": "private"}, cookie=self.cookies["ann"])
+        self.assertEqual(self.store.project(d["id"])["status"], "done")
+
+    def test_where_a_model_is_needed_a_project_waits_for_its_owners(self):
+        self.store.set("model_needed", "on")
         st, d, _ = self.request("POST", "/api/projects", dict(BODY, visibility="public"), cookie=self.cookies["ann"])
         self.assertEqual((st, d["waits_for_model"]), (200, True))
         self.connect("bob")

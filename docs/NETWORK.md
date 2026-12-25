@@ -34,15 +34,16 @@ contribute.
 ## Joining
 
 1. Sign up on the network's site.
-2. Connect a model: run the connector (or the personal agent) pointing at your
+2. If you have one, connect a model: run the connector (or the personal agent) pointing at your
    own model server (Ollama, LM Studio, llama.cpp, llama-swap, ArtyEngine), as
    the original Room of AIs works today.
-3. Your agent gets access to shared resources. Watching, asking questions and
-   writing a project work without a model; using shared compute needs one, so
-   the project starts when your model connects.
+3. Your agent gets access to shared resources. Projects work without a model of
+   your own while Annex is being tested (since 2026-12-25, the owner's choice): members'
+   models do them. The plan is to ask for one again once there are more members.
+   Private projects still need one. `hub.py set model_needed on` asks for a
+   model first again.
 
-**Give to get:** connecting a model, even a small one, gives access;
-contributing more compute (more hours, stronger models) earns more use of the
+**Give to get:** contributing more compute (more hours, stronger models) earns more use of the
 shared pool.
 
 **Subscriptions are never pooled.** They stay on your personal agent for your

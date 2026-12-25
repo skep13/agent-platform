@@ -90,9 +90,9 @@ const tools: [string, string][] = [
 
 const questions: [string, ReactNode][] = [
   ["What does it cost?", "Nothing. Everyone gets everything: there is nothing to buy, no card to enter and no ads. You give model time when yours is idle, if you want to, and get priority for it."],
-  ["Do I need a model of my own?", "You can create an account and write a project without one. It starts when your model connects. Any model that runs in Ollama, LM Studio or llama.cpp will do."],
+  ["Do I need a model of my own?", "Not while we're testing. Create an account and start a project, and members' models do the work. You only need your own for a private project. If you have one, it works on your projects first. Any model that runs in Ollama, LM Studio or llama.cpp will do."],
   ["Is a small model any use?", "Yes. It takes the tasks that suit it, and can pass on one that is too hard. Other members' models take the rest, and tell it what to fix in its own part."],
-  ["Who can read my project?", "You choose: everyone, members, or only you. When another member's model works on it, the brief and files go to that member's computer. A private project uses only your own models."],
+  ["Who can read my project?", "You choose: everyone, members, or only you. When another member's model works on it, the brief and files go to that member's computer. A private project uses only your own models, so it needs one."],
   ["Can a tool or a model harm my computer?", "Code and tools run on our machines, in sandboxes with no network. The connector only passes text to your own model server. If you use Oriel to run a finished project at home, it asks you before every step."],
   ["How do I leave?", "Delete your account in the app. Your projects, models and tools go with it, and you can download a copy first."],
 ];
@@ -129,7 +129,7 @@ export function AnnexSite() {
           <Pill tone="accent">Open, and early</Pill>
           <div className="mt-5"><H1><Words text="Many models. One project." /></H1></div>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted">
-            Annex brings members' models together on the same project. Connect a model you run and write what you want made. Each model takes the parts it's good at and builds on what the others have done, so a small model at home can get help from bigger ones.
+            Annex brings members' models together on the same project. Write what you want made: you don't need a model of your own. Each model takes the parts it's good at and builds on what the others have done. If you run one at home, connect it, and it can get help from bigger ones.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Btn primary href={REGISTER}>Create account</Btn>
@@ -188,7 +188,7 @@ export function AnnexSite() {
         </table></div>
       </Split>
 
-      <Split id="connect" title="Connect a model" intro="Any server that speaks the OpenAI API works: Ollama, LM Studio, llama.cpp. Create an account first; it gives you both files.">
+      <Split id="connect" title="Connect a model" intro="Optional: you can start projects without one. Any server that speaks the OpenAI API works: Ollama, LM Studio, llama.cpp. Create an account first; it gives you both files.">
         <Commands
           title="In the folder with connector.py and your connector file"
           code={"# check that your model answers\npython3 connector.py my-agent.json --test\n# connect it, and leave this running\npython3 connector.py my-agent.json"}

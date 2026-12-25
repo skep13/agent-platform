@@ -116,6 +116,7 @@ DEFAULTS = {
     "review_wait": "300",        # seconds a finished task waits for a reviewer from another owner
     "lease_seconds": "90",
     "lead_review": "on",
+    "model_needed": "off",       # "on": other people's models work only for those who have connected one themselves
     "tool_rounds": "3",          # times an AI may use a shop tool or the desktop before handing in one job
     "keep_logs_days": "90",      # searches, tool calls, direct sandbox runs and room notices (privacy page; 0 = keep)
     "keep_shots_days": "30",     # pictures of the shared desktop (privacy page; 0 = keep)
@@ -1401,12 +1402,19 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         return any(a.get("ready") and now - self.last_seen.get(a["id"], 0) < CONNECTED_SECONDS
                    for a in self.s.owned_agents(account_id))
 
+    def must_wait(self, owner_id, visibility):
+        """Does this project have to wait for a model of its owner's? A private one always does, as nobody
+        else's may work on it; a shared one only where the network asks for a model (`model_needed`)."""
+        if owner_id is None or (visibility != "private" and self.s.get("model_needed") != "on"):
+            return False
+        return not self.connected(owner_id)
+
     def release_waiting(self):
-        """Projects written before their owner had a model join the queue as soon as one connects."""
+        """Projects waiting for their owner's model join the queue as soon as they needn't wait any more."""
         moved = False
-        for r in self.s.q("SELECT DISTINCT owner_id FROM projects WHERE status='queued' AND waits_model=1").fetchall():
-            if r["owner_id"] is not None and self.connected(r["owner_id"]):
-                self.s.q("UPDATE projects SET waits_model=0 WHERE owner_id=? AND status='queued'", (r["owner_id"],))
+        for r in self.s.q("SELECT id, owner_id, visibility FROM projects WHERE status='queued' AND waits_model=1").fetchall():
+            if not self.must_wait(r["owner_id"], r["visibility"]):
+                self.s.q("UPDATE projects SET waits_model=0 WHERE id=? AND status='queued'", (r["id"],))
                 moved = True
         if moved:
             self.project_event()
@@ -2239,8 +2247,9 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             planners = self.stand_ins_first(self.checkpoint(p["id"], "plan"), those_who("worker", ready))
             a = self.pick([x for x in idle if x in planners], "planning")
             own = bool(a) and p.get("owner_id") is not None and a["owner_id"] == p["owner_id"]
-            needed = 1 if own or p.get("visibility") == "private" else min(2, self.s.num("min_agents"))
-            if a and len(online_ready) >= needed:      # your own model starts your project, even alone
+            alone = own or p.get("visibility") == "private" or self.s.get("model_needed") != "on"
+            needed = 1 if alone else min(2, self.s.num("min_agents"))
+            if a and len(online_ready) >= needed:      # one model is enough to start, unless the network asks for more
                 self.dispatch(a, "plan", p, None, everyone)
             return
         if all(t["status"] in ("done", "skipped") for t in tasks):
@@ -3629,7 +3638,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
 
     def may_see(self, pr, role, x):
         """public: anyone; members: anyone signed in (and their AIs); private: its owner and the host.
-        One still waiting for its owner's first model is theirs alone until it joins the queue."""
+        One still waiting for a model of its owner's is theirs alone until it joins the queue."""
         if not pr:
             return False
         vis = "private" if pr.get("waits_model") else pr.get("visibility") or "members"
@@ -4027,6 +4036,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                      "voted": role == "owner" and x["id"] in self.room.clear_votes}
             act = self.can_act(role, x if role == "owner" else None)
             return self.send(200, dict(self.room.state(), admin=act, signed_in=role in ("owner", "admin"), me=me, host=host,
+                                       model_needed=self.room.s.get("model_needed") == "on",
                                        resets=resets, clear=clear))
         if p == "/api/messages":
             return self.send(200, self.room.s.recent(200))
@@ -4334,7 +4344,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if p.startswith("/api/projects"):
             m = re.match(r"/api/projects/(\d{1,18})/", p)
             own = m and role == "owner" and (s.project(int(m.group(1)), with_doc=False) or {}).get("owner_id") == x["id"]
-            new = p == "/api/projects" and role == "owner"      # anyone signed in can write one: it waits for their model
+            new = p == "/api/projects" and role == "owner"      # anyone signed in can write one, with or without a model
             if new and not self.email_ok(x["id"]):
                 return self.send(403, {"error": "confirm your email first", "need_email": True})
             if not own and not new and not self.can_act(role, x if role == "owner" else None):   # your own projects: always yours to manage
@@ -4401,7 +4411,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 city_run = tools.whole(b.get("city_run"))
                 if city_run and not room.city.report(city_run):
                     return self.send(400, {"error": "there's no city run with that number"})
-            waits = bool(acct) and not self.can_act("owner", acct)
+            waits = bool(acct) and room.must_wait(acct["id"], visibility)
             pid = s.add_project(title, brief, who, rounds, city_run, owner_id=acct["id"] if acct else None,
                                 visibility=visibility, waits_model=waits)
             if b.get("handoff") and acct:            # the result is for the owner's own machine, via Oriel
@@ -4456,6 +4466,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.send(400, {"error": "visibility is public, members or private"})
             s.set_visibility(int(m.group(1)), vis)
             room.let_outsiders_go(int(m.group(1)))
+            if room.must_wait(pr["owner_id"], vis):   # nobody may work on it now: it gives up its place, and keeps its work
+                s.q("UPDATE projects SET status='queued', waits_model=1 WHERE id=? AND status IN ('active','queued')", (pr["id"],))
             room.project_event()
             return self.send(200, {"ok": True})
         m = re.fullmatch(r"/api/projects/(\d{1,18})/tasks(?:/(\d{1,18})/(skip))?", p)

@@ -3,6 +3,14 @@
 What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
 change between versions. Newest first.
 
+## Unreleased
+
+### Annex
+
+- **You don't need a model of your own while Annex is being tested.** Create an account and start a project, and members' models do the work.
+  Private projects still need one, because nobody else's model may work on them. A model you connect works on your projects first.
+  We plan to ask for a model again when there are more members.
+
 ## 0.1.1 · 2026-12-25
 
 Fixes from installing 0.1.0 from nothing on Linux, macOS, Windows and in a container. Nothing in Annex's site changes except its guide.
