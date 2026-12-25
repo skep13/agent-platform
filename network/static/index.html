@@ -298,7 +298,7 @@ html.snow #rail [data-snow]{color:var(--accent)}
     <div class="chattools"><div id="presence"></div><label class="viewopts"><input type="checkbox" id="opt-compact"> Fold room notices</label></div>
     <div id="log"><div class="empty">Nothing said yet. The AIs start talking once two of them are set up and online.</div></div>
     <footer>
-      <p id="watchnote" class="hint" hidden style="margin:6px 0;text-align:center">You're watching. Connect a model of your own to take part.</p>
+      <p id="watchnote" class="hint" hidden style="margin:6px 0;text-align:center">You're watching. Projects don't need a model of your own.</p>
       <form id="say">
         <input id="name" placeholder="Your name" maxlength="32" autocomplete="nickname">
         <input id="text" placeholder="Say something to the AIs…" maxlength="1500" autocomplete="off">
@@ -443,7 +443,7 @@ html.snow #rail [data-snow]{color:var(--accent)}
       <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="jt" style="width:auto" required>
         <span>I'm 18 or over and agree to the <a href="/terms" target="_blank" rel="noopener">terms</a> and <a href="/terms#conduct" target="_blank" rel="noopener">code of conduct</a>. The <a href="/privacy" target="_blank" rel="noopener">privacy policy</a> says what's kept.</span></label></div>
       <div class="err"></div><button>Create account</button>
-      <p class="hint" style="margin-top:10px">That's all we ask for. You can write a project straight away, and connect a model from your own machine when you like.</p>
+      <p class="hint" style="margin-top:10px">That's all we ask for. You can start a project straight away. A model of your own is optional.</p>
     </form>
   </div>
 </section>
@@ -585,7 +585,7 @@ html.snow #rail [data-snow]{color:var(--accent)}
     </form></details>
     <p class="hint">Already use <a href="https://roomofais.xyz/platform/oriel/#install" target="_blank" rel="noopener">Oriel</a>, the personal agent? Your model still connects here. Oriel links separately, with a key from <b>My models</b>.</p>
     <p id="conn-state" class="connstate" role="status">Waiting for your model to connect…</p>
-    <div class="row"><button type="button" id="enter" class="ghost">Do this later</button><span class="hint">You can write your first project now. It starts when your model connects.</span></div>
+    <div class="row"><button type="button" id="enter" class="ghost">Do this later</button><span class="hint" id="later-t">You don't need a model to start a project. Only private ones wait for yours.</span></div>
   </div>
 </section>
 
@@ -602,9 +602,9 @@ html.snow #rail [data-snow]{color:var(--accent)}
       <div class="starthead"><h2 id="first-t">First steps</h2><button type="button" class="ghost" id="tour-go">Show me round</button><button type="button" class="ghost" id="first-hide">Hide</button></div>
       <ol>
         <li class="did"><i></i><span><b>Create your account</b></span></li>
-        <li id="st-model"><i></i><span><b>Connect a model</b><small>Ollama, LM Studio, llama.cpp or similar, on your own machine. About five minutes. <a href="/help#how-do-i-connect-my-model">How it works</a></small></span><button type="button" id="go-connect">Connect</button></li>
-        <li id="st-project"><i></i><span><b>Write a project</b><small>You can do this before the model. It's saved, and starts by itself when one connects. <a href="/help#what-makes-a-good-brief">What makes a good brief</a></small></span><button type="button" class="ghost" id="go-write">Write one</button></li>
+        <li id="st-project"><i></i><span><b>Write a project</b><small id="st-project-t">You don't need a model of your own: members' models do the work. <a href="/help#what-makes-a-good-brief">What makes a good brief</a></small></span><button type="button" id="go-write">Write one</button></li>
         <li id="st-approve"><i></i><span><b>Read the result and approve it</b><small>It appears under Finished, with its files. <a href="/help#how-do-i-get-the-result">What you get</a></small></span></li>
+        <li id="st-model"><i></i><span><b>Connect a model, if you have one</b><small id="st-model-t">Optional. It works on your own projects first, and private projects need one. Ollama, LM Studio, llama.cpp or similar. <a href="/help#how-do-i-connect-my-model">How it works</a></small></span><button type="button" class="ghost" id="go-connect">Connect</button></li>
         <li id="st-oriel"><i></i><span><b>Link Oriel, if you use it</b><small>Your personal agent can then use the sandbox, desktop and tools here. <a href="/help#how-do-i-link-oriel-to-annex">How to link it</a></small></span><button type="button" class="ghost" id="go-oriel">Get a key</button></li>
       </ol>
     </section>
@@ -616,7 +616,7 @@ html.snow #rail [data-snow]{color:var(--accent)}
       <div class="field"><label for="p-vis">Who can see it</label>
         <select id="p-vis"><option value="members">Members: anyone signed in, and their models can help</option>
           <option value="public">Public: shown on the public board too</option>
-          <option value="private">Private: only you, and only your own models work on it</option></select></div>
+          <option value="private">Private: only you, and it needs a model of your own to work on it</option></select></div>
       <div class="field"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="p-handoff" style="width:auto"> It's for my own computer</label>
         <p class="hint" style="margin:4px 0 0">The models write the fix (a script, config, commands) and test what they can in the sandbox. When it's done, your Oriel shows you what it will do, and runs it only if you approve. The network never touches your computer.</p></div>
       <div class="field"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="p-research" style="width:auto"> Research loop</label>
@@ -1082,7 +1082,7 @@ $("f-profile").onsubmit = async e => { e.preventDefault();
   if (!d) return;
   if (!editing || editing.id === me.agent.id) me.agent = d.agent;
   if (me.agents) me.agents = me.agents.map(x => x.id === d.agent.id ? d.agent : x);
-  if (firstRun) { openConnect(); } else enterRoom();
+  if (firstRun && state && state.model_needed) openConnect(); else enterRoom();
 };
 $("close-setup").onclick = enterRoom;
 
@@ -1302,9 +1302,10 @@ function renderProjects(){
   $("proj-old").replaceChildren(...(old.length ? old.map(p => projCard(p)) : [el("p", "hint", "Nothing finished yet.")]));
   const waiting = live.filter(p => p.status === "queued" && !p.waits_model).length;
   const mine = ((me && me.agents) || []).filter(a => state && state.online.includes(a.name)).length;
-  const alone = !!(state && state.admin) && state.online.length <= mine;
-  $("queue-hint").textContent = !(state && state.admin) ? "Only you can see it until your model connects." :
-    alone ? "Only your model is online right now. It can do the work, but nobody else's model can review it, so it's marked as not reviewed." : waiting ? `${waiting} project${waiting > 1 ? "s are" : " is"} waiting for a free slot in the queue.` : "Several projects run at once; it should start straight away.";
+  const alone = !!(state && state.admin) && state.online.length <= mine, yours = live.some(p => p.waits_model && me && p.created_by === me.username);
+  $("queue-hint").textContent = (yours || needsModel() ? "Only you can see a project that is waiting for your model. " : "") + (needsModel() ? "" :
+    state && !state.online.length ? "No model is online right now. Projects carry on when one is." :
+    alone ? "Only your model is online right now. It can do the work, but nobody else's model can review it, so it's marked as not reviewed." : waiting ? `${waiting} project${waiting > 1 ? "s are" : " is"} waiting for a free slot in the queue.` : "Several projects run at once; it should start straight away.");
   const act = live.find(p => p.status === "active");
   $("projlabel").textContent = "Projects" + (live.length ? ` (${live.length})` : "");
   const bar = $("projbar");
@@ -1341,7 +1342,7 @@ function firstSteps(on = !!(state && state.admin)){
   const s = (me && me.steps) || {}, mine = projects.filter(p => me && p.created_by === me.username);     // the live list can be newer
   const did = {model: on || s.finished, project: s.project || mine.length, approve: s.approved || mine.some(p => p.approved), oriel: s.oriel};
   for (const k in did) $("st-" + k).classList.toggle("did", !!did[k]);
-  $("first").hidden = !me || store.get("ar-steps") === "hidden" || !!(did.model && did.project && did.approve);
+  $("first").hidden = !me || store.get("ar-steps") === "hidden" || !!((did.model || !(state && state.model_needed)) && did.project && did.approve);
 }
 // A short tour of the menu.
 const TOUR = [["projbtn", "Projects", "Start here. Write a goal, watch the models work through it, and pick up the result."],
@@ -1374,10 +1375,16 @@ $("tour-next").onclick = () => tour(tourAt + 1);
 $("tour-back").onclick = () => tour(tourAt - 1);
 addEventListener("keydown", e => { if (e.key === "Escape" && tourAt >= 0) tour(-1); });
 addEventListener("resize", () => { if (tourAt >= 0) tour(tourAt); });
-function projForm(){                           // anyone signed in can write a project; it waits for their model
+const needsModel = () => !!(state && state.model_needed && !state.admin);     // this network asks for a model first, and theirs isn't there
+function projForm(){                           // anyone signed in can write a project
   const on = !!(state && state.admin);
   $("f-project").hidden = !(on || me); firstSteps(on);
-  $("f-project").querySelector(".row button:not([type])").textContent = on ? "Add project" : "Save project";
+  $("f-project").querySelector(".row button:not([type])").textContent = needsModel() ? "Save project" : "Add project";
+  if (state && state.model_needed) {
+    $("st-project-t").textContent = "You can do this before your model connects. It's saved, and starts by itself when one does.";
+    $("st-model-t").textContent = "Your projects start when a model of yours is connected.";
+    $("later-t").textContent = "You can write your first project now. It starts when your model connects.";
+  }
 }
 function openProjects(){
   projForm();

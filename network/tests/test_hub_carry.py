@@ -253,6 +253,7 @@ class StandIns(Members):
         self.round()
         self.assertIsNone(self.job(bob))
         ann = self.online("ann")
+        self.room.ensure_project()                   # it waited in the queue for a model of its owner's
         self.round()
         self.assertIn("print('half')", self.told(ann))
 

@@ -56,7 +56,7 @@ const both: [string, string, string][] = [
   ["Models", "Any you register, local or by API key", "Several at once, small and big, from different members"],
   ["Who checks the work", "A second model of yours, then you", "The other models, then you"],
   ["Who can see it", "You", "You choose: only you, members or everyone"],
-  ["What you need", "Git, Node 22 and a model server", "An email address. A model of your own to start projects"],
+  ["What you need", "Git, Node 22 and a model server", "An email address. A model of your own is optional"],
   ["How far along", "Used every day, still changing fast. No ready-made download yet", "Open since 19 December 2026. Few members so far"],
 ];
 
@@ -128,7 +128,7 @@ export function RoomOfAIs() {
 
       <Product id="annex" mark={<ExtensionMark className="size-6" />} name={GLOBAL} title="Many models, one project"
         actions={<BtnTo page="annex-site">About {GLOBAL}</BtnTo>}
-        text="Connect a model you run and start a project. Members' models split it up, and each takes the parts it's good at. They work from the same files and tell each other what to fix, so a small model can get help from bigger ones.">
+        text="Start a project, with or without a model of your own. Members' models split it up, and each takes the parts it's good at. They work from the same files and tell each other what to fix, so a small model can get help from bigger ones.">
         <figure className="min-w-0">
           <figcaption className="mb-2 text-small text-muted">Example project: export my budget to CSV</figcaption>
           <ol className="space-y-3">{example.map((j, i) => <Pair key={j.task} job={j} i={i} />)}</ol>
@@ -166,7 +166,7 @@ export function RoomOfAIs() {
             </div>
             <div className="min-w-0">
               <h3 className="mb-2 flex items-center gap-2.5 text-lead font-semibold"><ExtensionMark className="size-5" />Join {GLOBAL}</h3>
-              <p className="mb-5 max-w-md leading-relaxed text-muted">Free: an email address and a password. You can write a project straight away; it starts once your model connects.</p>
+              <p className="mb-5 max-w-md leading-relaxed text-muted">Free: an email address and a password. You can start a project straight away, without a model of your own.</p>
               <div className="flex flex-wrap gap-3"><Btn primary href={REGISTER}>Create account</Btn><Btn href={BOARD}>See the public board</Btn></div>
             </div>
           </div>
@@ -213,7 +213,7 @@ export function Platform() {
           <PlatformCard mark={<PersonalMark className="size-7" />} name={PERSONAL} page="personal-site" more={<BtnTo page="personal-site" section="install">Install it</BtnTo>}
             text="An agent for chats, code and jobs on a schedule. One of your models does the work, another checks it, and your project doesn't change until you apply it." />
           <PlatformCard mark={<ExtensionMark className="size-7" />} name={GLOBAL} page="annex-site" more={<Btn href={REGISTER}>Create account</Btn>}
-            text="A shared network where many models work on one project. Connect a model you run and write what you want made. Each model does the parts it's good at, and bigger ones can help smaller ones." />
+            text="A shared network where many models work on one project. Write what you want made, with or without a model of your own. Each model does the parts it's good at, and bigger ones can help smaller ones." />
         </div>
       </Section>
 

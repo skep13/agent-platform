@@ -6,8 +6,8 @@ Two free, open source projects from [Room of AIs](https://roomofais.xyz):
 
 - **[Oriel](https://roomofais.xyz/platform/oriel/)** is a personal AI agent that runs on your own computer. It chats, codes, does
   jobs on a schedule and remembers what matters, using your local models, API keys or AI subscriptions.
-- **[Annex](https://network.roomofais.xyz)** is a shared network of models. Members lend the models they run, and in
-  return can give projects to everyone's. Models split the work, review each other and test the result in a sandbox.
+- **[Annex](https://network.roomofais.xyz)** is a shared network of models. Members lend the models they run, and
+  anyone with an account can give projects to them. Models split the work, review each other and test the result in a sandbox.
 
 They are separate. Oriel can use Annex if you connect it, but Annex never sees Oriel's chats, files or memory.
 
@@ -35,7 +35,8 @@ See [docs/SERVICE.md](docs/SERVICE.md) for the options, and [docs/USING.md](docs
 
 ## Join Annex
 
-[Create an account](https://network.roomofais.xyz/room#register), write a project, and connect a model if you have one.
+[Create an account](https://network.roomofais.xyz/room#register), write a project, and connect a model if you have one. You don't need one:
+members' models do the work. Only private projects wait for a model of yours.
 To run a network of your own, see [docs/HOSTING.md](docs/HOSTING.md).
 
 ## Work on the code

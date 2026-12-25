@@ -3148,3 +3148,13 @@ entry and the Annex network updates in this log.
   config now says Oriel, like `config.example.yaml`.
 - Found on the test copy: `choices.js` was served by the hub but missing from `network/deploy/files.sh`, so no installed
   hub had it. Every script in `static/` is now copied, and `test_install_files.py` checks the list against what is served.
+
+### 2026-12-25 · Claude · Annex without a model of your own
+
+- The owner's choice while Annex is being tested: a shared project no longer waits for its owner's model, and one model online
+  is enough to start it. It comes back when there are more members: `hub.py set model_needed on`, and put the wording back in the
+  sites, `home.html`, `guide/guide.md`, `support/pages.json` and the README.
+- Private projects still wait for a model of their owner's. One made private while its owner has none connected goes back to
+  the queue with its work, so it doesn't hold a running slot.
+- After signing up, people go to the room instead of the page for connecting a model, and that step is marked optional.
+- The room's controls still need a connected model.
