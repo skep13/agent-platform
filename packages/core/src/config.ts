@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readlinkSync, rmSync, statSync, writeSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { isMap, isSeq, parse, parseDocument } from "yaml";
 import { PROVIDER_KINDS, ROLES, SKILLS, type ModelSettings, type ProviderConfig, type ProviderKind, type Role, type Skill } from "@agent-platform/registry";
@@ -201,6 +202,10 @@ function normalizeQueue(raw: unknown): QueueSettings {
   return { perModel: queue.perModel as number, models: { ...(models as Record<string, number>) }, agingMinutes: aging, ...(overflow ? { overflow } : {}) };
 }
 
+function repositoryPath(baseDir: string, given: string): string {
+  return resolve(baseDir, given.trim().replace(/^~(?=$|[\\/])/, homedir));
+}
+
 function normalizeTasks(section: Record<string, unknown>, baseDir: string): Config["tasks"] {
   const workspace = section.workspace;
   if (workspace !== undefined && workspace !== null && (typeof workspace !== "string" || !workspace.trim())) {
@@ -212,8 +217,8 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
   }
   return {
     split: normalizeSplit(section.split),
-    workspace: typeof workspace === "string" ? resolve(baseDir, workspace.trim()) : null,
-    repos: (repos as string[]).map((r) => resolve(baseDir, r.trim())),
+    workspace: typeof workspace === "string" ? repositoryPath(baseDir, workspace) : null,
+    repos: (repos as string[]).map((r) => repositoryPath(baseDir, r)),
     container: normalizeContainer(section.container),
     github: normalizeGitHub(section.github),
     queue: normalizeQueue(section.queue),

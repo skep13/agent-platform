@@ -1,8 +1,8 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Auth } from "../src/auth.js";
 import { normalizeConfig, type Config } from "../src/config.js";
@@ -87,6 +87,13 @@ describe("config", () => {
     const c = normalizeConfig({ tasks: { split: { maxSubtasks: 3 } } });
     expect(Object.keys(c.tasks.split).sort()).toEqual(["enabled", "maxConcurrency", "maxSubtasks"]);
     expect(Object.keys(c.tasks).sort()).toEqual(["container", "github", "queue", "repos", "split", "uploads", "workspace"]);
+  });
+
+  it("finds repositories written with ~ in the home folder", () => {
+    const base = join(tmpdir(), "config-folder");
+    const { tasks } = normalizeConfig({ tasks: { workspace: "~/code/my-project", repos: ["~", "~other/app", "beside"] } }, base);
+    expect(tasks.workspace).toBe(join(homedir(), "code", "my-project"));
+    expect(tasks.repos).toEqual([homedir(), resolve(base, "~other/app"), resolve(base, "beside")]);
   });
   it("lowercases allowed hosts and rejects a bad list", () => {
     expect(normalizeConfig({ server: { allowedHosts: ["Box.LAN:4400"] } }).server.allowedHosts).toEqual(["box.lan:4400"]);
