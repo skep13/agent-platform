@@ -254,14 +254,15 @@ const TOOL_VIEW_CHARS = 1_500;
 export function checkFolder(given: string, home = homedir()): string {
   let real: string;
   try {
-    real = realpathSync(given);
+    real = realpathSync.native(given);
     if (!statSync(real).isDirectory()) throw new Error("not a folder");
   } catch {
     throw new ChatStateError(`"${given}" is not a folder on this machine.`, "invalid");
   }
-  const inHome = relative(real, realpathSync(home));
+  const realHome = realpathSync.native(home);
+  const inHome = relative(real, realHome);
   if (!inHome || !(inHome === ".." || inHome.startsWith(`..${sep}`) || isAbsolute(inHome))) throw new ChatStateError("That folder is too wide (your home folder or above it). Go into a project or documents folder first.", "invalid");
-  const fromHome = relative(realpathSync(home), real);
+  const fromHome = relative(realHome, real);
   if (fromHome.split(sep).some((part) => part.startsWith(".") && part !== "..")) throw new ChatStateError("Hidden folders in your home folder are off limits.", "invalid");
   return real;
 }
