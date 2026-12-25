@@ -67,7 +67,7 @@ const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 export const runCommand: CommandRunner = (command, args, show) =>
   new Promise((done) => {
-    const child = execFile(command, args, { encoding: "utf8" }, async (error, stdout, stderr) => {
+    const child = execFile(command, args, { encoding: "utf8", ...(show ? { maxBuffer: Infinity } : {}) }, async (error, stdout, stderr) => {
       if (child.pid !== undefined) await allShown;
       const output = `${show ? "" : stdout}${stderr}`.trim();
       if (!error) return done({ status: 0, output });
@@ -402,7 +402,7 @@ export async function installService(host: ServiceHost, options: InstallOptions)
     ];
   }
   await unloadLaunchAgent(host);
-  const started = await runChecked(host, "launchctl", ["bootstrap", launchdDomain(host), service.filePath], [0, LAUNCHD_NO_SUCH_DOMAIN]);
+  const started = await runChecked(host, "launchctl", ["bootstrap", launchdDomain(host), service.filePath], host.uid === 0 ? [0] : [0, LAUNCHD_NO_SUCH_DOMAIN]);
   return [
     ...(started === LAUNCHD_NO_SUCH_DOMAIN
       ? [

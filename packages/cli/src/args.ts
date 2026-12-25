@@ -138,8 +138,8 @@ Options:
   --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
   --token <token>  Access token (else ANNEX_TOKEN, else the owner token file in
                    ANNEX_DATA_DIR, the own-account service's copy in
-                   ~/.config/annex (port 4400 only) or ./data, when the server
-                   is on loopback).
+                   ~/.config/annex (port 4400 only), ANNEX_INSTALL_DATA_DIR
+                   or ./data, when the server is on loopback).
                    Prefer ANNEX_TOKEN: --token is visible to other local users
   --config <file>  With install: the config file the service reads (sets
                    AGENT_PLATFORM_CONFIG; else the core's usual lookup applies)

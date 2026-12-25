@@ -52,6 +52,15 @@ describe("annex open", () => {
     expect(out.join("\n")).not.toContain("Opened");
   });
 
+  it("does not name the owner token of this machine when the core is on another one", async () => {
+    const out: string[] = [];
+    const print = (t: string) => out.push(t);
+    const code = await run(["open", "--server", "https://core.example"], { env: { HOME: "/home/alice" }, cwd: "/work", readTextFile: files({}), out: print, err: print, openUrl: async () => false });
+    expect(code).toBe(1);
+    expect(out.join("\n")).toContain("Open https://core.example in one yourself and sign in with a token.");
+    expect(out.join("\n")).not.toContain("annex token");
+  });
+
   it.each([
     ["a command that fails", process.execPath, ["-e", "process.exit(1)"], false],
     ["a command that is not there", "no-such-command-here", [], false],

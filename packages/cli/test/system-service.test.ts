@@ -479,6 +479,13 @@ describe("annex install --system", () => {
     expect(result).toEqual({ status: 3, output: "wrong" });
   });
 
+  it.skipIf(onWindows)("ends after a script that says more than a megabyte", async () => {
+    let shown = 0;
+    const result = await runCommand("/bin/sh", ["-c", "yes 0123456789012345678901234567890 | head -n 60000"], () => { shown += 1; });
+    expect(result.status).toBe(0);
+    expect(shown).toBe(60000);
+  });
+
   it("answers when the program cannot start at all", async () => {
     const result = await runCommand(nativeJoin(root, "no-such-program"), [], () => undefined);
     expect(result.status).toBe(127);

@@ -299,6 +299,11 @@ describe("annex install on macOS", () => {
     expect(existsSync(join(root, "home", "Library", "LaunchAgents", "ai.annex.core.plist"))).toBe(true);
   });
 
+  it("fails for root when there is no screen session, since root never signs in there", async () => {
+    statuses = { "launchctl bootout": 125, "launchctl bootstrap": 125 };
+    expect((await install({ ...hostFor("darwin"), uid: 0 })).code).toBe(1);
+  });
+
   it("refuses to replace a plist it did not make, unless --force", async () => {
     const path = join(root, "home/Library/LaunchAgents/ai.annex.core.plist");
     mkdirSync(join(root, "home/Library/LaunchAgents"), { recursive: true });

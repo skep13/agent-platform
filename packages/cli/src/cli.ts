@@ -467,7 +467,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     if (command.name === "open") {
       const signedIn = token !== undefined && isLoopbackServer(server);
       const opened = await (io.openUrl ?? openInBrowser)(openAddress(server, token));
-      if (opened === false) throw new RequestError(`No browser could be opened here. Open ${new URL(server).origin} in one yourself and sign in with a token: annex token says where the owner token is.`);
+      if (opened === false) throw new RequestError(`No browser could be opened here. Open ${new URL(server).origin} in one yourself and sign in with a token${isLoopbackServer(server) ? ": annex token says where the owner token is" : ""}.`);
       out(signedIn ? `Opened ${new URL(server).origin} in your browser, signed in.` : `Opened ${new URL(server).origin} in your browser. It is not on this machine, so sign in there with a token.`);
       return EXIT_OK;
     }
