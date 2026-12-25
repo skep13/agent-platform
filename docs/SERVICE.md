@@ -497,7 +497,7 @@ PowerShell 7 (`pwsh`) it refuses too. `--print` shows the PowerShell script
 and changes nothing; to run a checked copy yourself:
 
 ```
-annex install --system --print > annex-install.ps1
+annex.cmd install --system --print > annex-install.ps1
 powershell -ExecutionPolicy Bypass -File annex-install.ps1
 ```
 
