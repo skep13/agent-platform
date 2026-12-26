@@ -223,7 +223,7 @@ Say "remember that…" and it saves a short note. If the note changes an older o
 
 It can also search your earlier chats, so you can ask "what did we decide about the printer?".
 
-A skill is a how-to it follows when a task matches. Type `/learn` after something went well and it offers to keep it as a skill, or to improve one you have. Nothing is used until you approve it under **Skills**. All of this stays on your computer.
+A skill is a how-to it follows when a task matches. Type `/learn` after something went well and it offers to keep it as a skill, or to improve one you have. Nothing is used until you approve it under **Skills**. All of this is saved on your computer. Notes and skills are sent with a chat to the model that answers it, so with a cloud model they go to that service.
 
 ### How does Oriel update itself?
 Also: upgrade version new release automatic auto github

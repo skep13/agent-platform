@@ -26,7 +26,8 @@ large cloud model.
 | 6 | You had to hope it would think of proposing a skill | OpenClaw | Small | None found | `/learn` asks for it |
 
 What did not change: you approve every skill, unattended runs cannot save notes, notes keep their privacy level, each
-project has its own notes, and risky actions are asked about. It all stays on your machine, and Annex sees none of it.
+project has its own notes, and risky actions are asked about. It is all saved on your machine, and Annex
+sees none of it. As before, a chat goes to the model you chose for it, with the notes and skills its privacy level allows.
 
 ## A second look
 
@@ -52,7 +53,7 @@ Turn it on in **Settings**, or with `/second-look on`.
 | Goals it keeps working at by itself | Hermes, OpenClaw, DeepSeek | Jobs already review and redo their work, and a loop without you is a larger decision |
 | A model that judges whether a command is safe | DeepSeek | Experimental there. Rules and your answer decide that here |
 | Searching by meaning (embeddings) | OpenClaw | Needs a second model in memory. Ranking by rare words is quick and needs none |
-| Outside memory services | Hermes, OpenClaw | What Oriel remembers stays on your machine |
+| Outside memory services | Hermes, OpenClaw | What Oriel remembers is saved only on your machine |
 | Plugins that run inside the agent | OpenClaw, OpenCode, Pi | They would run with the agent's own rights. MCP servers and skills cover most uses |
 | Errors from a language server after each edit | OpenCode | A server for each language takes a lot of memory. The project's own checks already run |
 | Going back to an earlier point as a branch | Pi | Useful, but a larger change to how chats are saved and shown |
