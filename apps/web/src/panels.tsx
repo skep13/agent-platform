@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { call } from "./chat-lib";
+import { call, Diff } from "./chat-lib";
+import { lineChanges } from "./line-changes";
+import { Icon } from "./tool-look";
 
 interface Props {
   fail: (e: unknown) => void;
@@ -13,17 +15,54 @@ function useLoaded<T>(path: string, fail: Props["fail"]) {
   return [data, load] as const;
 }
 
-export function Memory({ fail }: Props) {
-  const [saved, load] = useLoaded<{ text: string }>("/api/memory", fail);
+interface Notes {
+  text: string;
+  limit: number;
+}
+
+/** One list of notes, saved by itself, so saving one never writes over the other. */
+function NoteList({ title, hint, placeholder, notes, save }: { title: string; hint: string; placeholder: string; notes: Notes | undefined; save: (text: string) => Promise<unknown> }) {
   const [text, setText] = useState<string | null>(null);
-  const value = text ?? saved?.text ?? "";
-  const save = () => call("/api/memory", { text: value }, "PUT").then(load).then(() => setText(null), fail);
+  const value = text ?? notes?.text ?? "";
+  const isOver = notes !== undefined && value.length > notes.limit;
+  return (
+    <section className="note-list">
+      <h3>{title}</h3>
+      <p className="dim">{hint}</p>
+      <textarea className="field tall" value={value} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={title} />
+      <div className="actions">
+        <button className="primary" disabled={text === null || isOver} onClick={() => void save(value).then(() => setText(null), () => undefined)}>Save</button>
+        {notes && <span className={isOver ? "notice" : "dim"}>{value.length.toLocaleString()} of {notes.limit.toLocaleString()} characters</span>}
+      </div>
+    </section>
+  );
+}
+
+export function Memory({ fail }: Props) {
+  const [saved, load] = useLoaded<Notes & { owner: Notes }>("/api/memory", fail);
+  const save = (part: "text" | "owner") => (value: string) =>
+    call("/api/memory", { [part]: value }, "PUT").then(load, (e) => {
+      fail(e);
+      throw e;
+    });
   return (
     <>
-      <p className="dim">Facts the agent keeps between chats. It adds to this when you ask it to remember something. Check it now and then, and never put passwords here.</p>
-      <textarea className="field tall" value={value} onChange={(e) => setText(e.target.value)} placeholder="- I prefer short answers" aria-label="Memory" />
-      <button className="primary" disabled={text === null} onClick={save}>Save</button>
+      <p className="dim">Facts the agent keeps between chats. It adds one when you ask it to remember something, and replaces those that are out of date. Check them now and then, and never put passwords here.</p>
+      <NoteList title="About you" hint="Who you are and how you like things." placeholder="- I prefer short answers" notes={saved?.owner} save={save("owner")} />
+      <NoteList title="Everything else" hint="Your work, your projects and your machines." placeholder="- The site is built with Vite" notes={saved ?? undefined} save={save("text")} />
     </>
+  );
+}
+
+export function SecondLook({ fail }: Props) {
+  const [data, load] = useLoaded<{ on: boolean }>("/api/second-look", fail);
+  const on = data?.on ?? false;
+  return (
+    <button aria-pressed={on} disabled={data === null} onClick={() => void call("/api/second-look", { on: !on }, "PUT").then(load, fail)}>
+      <Icon name="search" size={18} />
+      <span><b>Second look at code</b><small>Checks a code change again before it says done. Slower</small></span>
+      <em>{on ? "on" : "off"}</em>
+    </button>
   );
 }
 
@@ -45,11 +84,25 @@ function AccessChoice({ value, onChange }: { value: Access; onChange: (a: Access
 
 const SKILL_TEMPLATE = "---\ndescription: When to use this skill, in one line\n---\n\nSteps the agent should follow.\n";
 
+interface Proposal {
+  name: string;
+  description: string;
+  body: string;
+  hash: string;
+  why?: string;
+  current?: string;
+  outdated?: boolean;
+}
+
 export function Skills({ fail, use }: Props & { use: (name: string) => void }) {
-  const [data, load] = useLoaded<{ skills: { name: string; description: string }[]; pending: { name: string; description: string; body: string }[] }>("/api/skills", fail);
+  const [data, load] = useLoaded<{ skills: { name: string; description: string }[]; pending: Proposal[] }>("/api/skills", fail);
   const [edit, setEdit] = useState<{ name: string; body: string; fresh: boolean } | null>(null);
   const open = (name: string) => call<{ body: string }>(`/api/skills/${name}`).then((s) => setEdit({ name, body: s.body, fresh: false }), fail);
-  const decide = (name: string, approve: boolean) => call(`/api/skills/${name}/decision`, { approve }).then(load, fail);
+  // The hash says which text was on screen, so nothing else is approved by it.
+  const decide = (s: Proposal, approve: boolean) =>
+    call(`/api/skills/${s.name}/decision`, { approve, seen: s.hash })
+      .catch(fail)
+      .then(load);
   const save = () => call(`/api/skills/${encodeURIComponent(edit!.name)}`, { body: edit!.body }, "PUT").then(load).then(() => setEdit(null), fail);
 
   if (edit)
@@ -74,12 +127,13 @@ export function Skills({ fail, use }: Props & { use: (name: string) => void }) {
       <button className="primary" onClick={() => setEdit({ name: "", body: SKILL_TEMPLATE, fresh: true })}>New skill</button>
       {data?.pending.map((s) => (
         <div key={s.name} className="card proposal">
-          <b>Proposed by the agent: {s.name}</b>
-          <pre>{s.body}</pre>
-          {data.skills.some((x) => x.name === s.name) && <p className="notice">This replaces your skill of the same name.</p>}
+          <b>{s.current === undefined ? "Proposed by the agent" : "The agent would change your skill"}: {s.name}</b>
+          {s.why && <p>Why: {s.why}</p>}
+          {s.current === undefined ? <pre>{s.body}</pre> : <Diff patch={lineChanges(s.current, s.body)} />}
+          {s.outdated && <p className="notice">Your skill has changed since, so this can't be approved. Reject it, and ask for it again if you still want it.</p>}
           <div className="actions">
-            <button className="primary" onClick={() => void decide(s.name, true)}>Approve</button>
-            <button className="danger" onClick={() => void decide(s.name, false)}>Reject</button>
+            <button className="primary" disabled={s.outdated} onClick={() => void decide(s, true)}>Approve</button>
+            <button className="danger" onClick={() => void decide(s, false)}>Reject</button>
           </div>
         </div>
       ))}

@@ -8,7 +8,7 @@ import { Icon } from "./tool-look";
 import { Working } from "./working";
 import { api, type Info, type Model } from "./api";
 import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
-import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
+import { DiscordSetup, Memory, Messaging, Schedules, SecondLook, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { Secrets } from "./secrets-panel";
 import { BrowserView } from "./browser-view";
@@ -312,6 +312,7 @@ export function Chat() {
     { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
     { name: "preview", hint: "Show what the agent made", run: () => setPanel("preview") },
     { name: "job", hint: "Hand this off to a queued job", run: (arg) => act("handoff", arg ? { request: arg } : {}, "Handed off to a job.") },
+    { name: "learn", hint: "Keep how this was done as a skill", run: (arg) => act("messages", { text: `/learn ${arg}`.trim() }) },
     { name: "stop", hint: "Stop the agent", run: () => act("stop") },
     { name: "memory", hint: "What the agent remembers", run: () => setPanel("memory") },
     { name: "skills", hint: "Written how-tos", run: () => setPanel("skills") },
@@ -683,7 +684,7 @@ export function Chat() {
             <h2>{TITLES[panel]}</h2>
             <button onClick={() => setPanel(null)} aria-label="Close">✕</button>
           </header>
-          {panel === "settings" && <Settings online={online.length} you={you?.callMe || you?.name || ""} open={setPanel} commands={() => setPalette("")} />}
+          {panel === "settings" && <Settings online={online.length} you={you?.callMe || you?.name || ""} open={setPanel} commands={() => setPalette("")} secondLook={<SecondLook fail={fail} />} />}
           {panel === "you" && <YouPanel fail={fail} saved={setYou} />}
           {panel === "updates" && <UpdatesPanel fail={fail} />}
           {panel === "preview" && <PreviewPane previews={previews} current={previewId} pick={setPreviewId} />}

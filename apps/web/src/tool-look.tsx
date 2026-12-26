@@ -65,6 +65,11 @@ export function plainArg(arg: string): string {
 
 /** How a step reads in the chat: an icon, what it is doing, and what it did. */
 export function toolLook(name: string, input: string): Look {
+  if (name === "second" && input.startsWith("look: ")) {
+    const [, tool = "", rest = ""] = /^look: (\S+)\s?([\s\S]*)$/.exec(input) ?? [];
+    const look = toolLook(tool, rest);
+    return { icon: look.icon, doing: `Second look: ${look.doing}`, done: `Second look: ${look.done}` };
+  }
   const arg = plainArg(input);
   const a = arg ? ` ${arg}` : "";
   const q = arg ? ` "${arg}"` : "";
@@ -102,11 +107,14 @@ export function toolLook(name: string, input: string): Look {
     case "forget":
       return { icon: "eraser", doing: "Forgetting", done: `Forgot notes with${q}` };
     case "search_chats":
-      return { icon: "history", doing: `Searching earlier chats for${q}`, done: `Searched earlier chats for${q}` };
+      if (/^[a-z0-9]{4,}#\d+$/.test(input)) return { icon: "history", doing: "Opening an earlier chat", done: "Opened an earlier chat" };
+      return arg ? { icon: "history", doing: `Searching earlier chats for${q}`, done: `Searched earlier chats for${q}` } : { icon: "history", doing: "Looking at the latest chats", done: "Looked at the latest chats" };
     case "use_skill":
       return { icon: "book", doing: `Loading skill${a}`, done: `Used skill${a}` };
     case "propose_skill":
       return { icon: "spark", doing: "Proposing a skill", done: `Proposed skill${a}` };
+    case "improve_skill":
+      return { icon: "spark", doing: "Suggesting a change to a skill", done: `Suggested a change to skill${a}` };
     case "schedule_job":
       return { icon: "clock", doing: "Setting up a job", done: `Set up job${q}` };
     case "list_jobs":

@@ -27,7 +27,7 @@ import {
   type Sandbox,
 } from "./sandbox.js";
 import { youPrompt } from "./you.js";
-import { aboutOwnerPrompt, knowledgePrompt, knowledgeTools, type ProjectMemory } from "./knowledge.js";
+import { aboutOwnerPrompt, knowledgePrompt, knowledgeTools, learnRequest, type ProjectMemory } from "./knowledge.js";
 import type { ChatFilter } from "./chat-search.js";
 import { chatOnSharedFolder, opensOnSharedFolder } from "./shared-folder.js";
 import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
@@ -630,7 +630,7 @@ export class ChatService {
     l.turnToken = byToken;
     l.notes = [];
     l.takingNotes = true;
-    const { text: expanded, attached } = expandMentions(text, this.rootOf(l), this.hide);
+    const { text: expanded, attached } = expandMentions(learnRequest(text) ?? text, this.rootOf(l), this.hide);
     if (l.title === "New chat") {
       const line = text.replace(/\s+/g, " ");
       l.title = line.length > 60 ? `${line.slice(0, 57)}…` : line;

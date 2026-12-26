@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { decideSkill, knowledgePrompt, knowledgeTools, listPending, proposeSkill, readSkill, writeSkill } from "../src/knowledge.js";
+import { decideSkill, knowledgePrompt, knowledgeTools, learnRequest, listPending, proposeSkill, readSkill, writeSkill } from "../src/knowledge.js";
 
 const BACKUP = "When asked to back up\n1. Copy the files.\n2. Say it is done.\n";
 
@@ -70,6 +70,12 @@ describe("changes to skills", () => {
     const empty = mkdtempSync(join(tmpdir(), "annex-skills-none-"));
     expect(knowledgeTools(empty, false).map((t) => t.spec.name)).not.toContain("improve_skill");
     expect(knowledgePrompt(empty)).not.toContain("improve_skill");
+  });
+
+  it("are asked for with /learn, and with nothing that only looks like it", () => {
+    expect(learnRequest("/learn")).toMatch(/improve_skill.*propose_skill/s);
+    expect(learnRequest("/learn the release steps")).toContain("What I want kept: the release steps");
+    for (const text of ["/learning", "how do I /learn", "learn"]) expect(learnRequest(text)).toBeNull();
   });
 
   it("shows a proposal from before this existed", () => {

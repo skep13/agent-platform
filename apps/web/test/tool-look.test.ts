@@ -7,6 +7,12 @@ describe("tool steps", () => {
     expect(toolLook("run_command", '{"timeout":5,"command":"npm test"}').done).toBe("Ran npm test");
     expect(toolLook("web_fetch", '{"url":"https://example.com/a"}').done).toBe("Read example.com");
   });
+  it("tells a search of old chats, opening one, and the second look apart", () => {
+    expect(toolLook("search_chats", "printer").done).toBe('Searched earlier chats for "printer"');
+    expect(toolLook("search_chats", "mjk2f9a1#12").done).toBe("Opened an earlier chat");
+    expect(toolLook("search_chats", "").done).toBe("Looked at the latest chats");
+    expect(toolLook("second", "look: read_file src/a.ts").done).toBe("Second look: Read src/a.ts");
+  });
   it("leaves plain text alone and copes with input that was cut short", () => {
     expect(plainArg("src/a.ts")).toBe("src/a.ts");
     expect(plainArg('{"path":"src/a.ts","content":"one tw')).toBe("src/a.ts");
