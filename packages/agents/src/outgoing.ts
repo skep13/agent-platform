@@ -8,7 +8,7 @@ interface Receiver {
 
 export const OTHER_WORK_LEFT_OUT = "[Left out: this came from the owner's other chats, notes or scheduled jobs, which stay on their machine.]";
 
-const READS_OTHER_WORK = new Set(["search_chats", "list_jobs", "forget"]);
+const READS_OTHER_WORK = new Set(["search_chats", "list_jobs", "forget", "remember"]);
 const RESULT_AS_TEXT = /^Result of ([\w.-]+) \((?:ok|error)\):\n/;
 
 export function withoutOtherWork<M extends AgentMessage | ChatMessage>(messages: M[]): M[] {

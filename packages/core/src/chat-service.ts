@@ -26,7 +26,7 @@ import {
   type Sandbox,
 } from "./sandbox.js";
 import { youPrompt } from "./you.js";
-import { knowledgePrompt, knowledgeTools, type ProjectMemory } from "./knowledge.js";
+import { aboutOwnerPrompt, knowledgePrompt, knowledgeTools, type ProjectMemory } from "./knowledge.js";
 import type { ChatFilter } from "./chat-search.js";
 import { chatOnSharedFolder, opensOnSharedFolder } from "./shared-folder.js";
 import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
@@ -694,7 +694,7 @@ export class ChatService {
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...bound, ...browsing, ...handing, ...running, ...(locked ? [] : this.secretTools(l, job.by))];
-    const known = [byToken ? "" : youPrompt(this.deps.home), knowledgePrompt(this.deps.home, view, project, !locked)].filter(Boolean).join("\n\n");
+    const known = [...(byToken ? [] : [youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view)]), knowledgePrompt(this.deps.home, view, project, !locked)].filter(Boolean).join("\n\n");
     const read: string[] = [];
     try {
       const jailed = l.unattended || byToken;

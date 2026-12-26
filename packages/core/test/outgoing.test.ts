@@ -42,7 +42,7 @@ describe("what is put on a message for the model that is really used", () => {
     const callTo = (name: string): AgentMessage[] => [{ role: "assistant", content: null, toolCalls: [{ id: "1", name, arguments: "{}" }] }, { role: "tool", toolCallId: "1", content: FOUND }];
     const asText = (name: string): AgentMessage[] => [{ role: "assistant", content: `{"tool":"${name}"}` }, { role: "user", content: `Result of ${name} (ok):\n${FOUND}` }];
     const conversations = (names: string[]) => names.flatMap((name) => [callTo(name), asText(name)]);
-    const LOOKS_ELSEWHERE = ["search_chats", "list_jobs", "forget"];
+    const LOOKS_ELSEWHERE = ["search_chats", "list_jobs", "forget", "remember"];
 
     it("stay with models of the job's own level", async () => {
       const { guard, providerOf } = await guarded();

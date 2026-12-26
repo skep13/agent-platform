@@ -1,13 +1,16 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeKept } from "./kept-file.js";
-import { DATA_LEVELS, dataView, type DataLevel, type DataView } from "./data-policy.js";
+import { DATA_LEVELS, dataView, stricterOf, type DataLevel, type DataView } from "./data-policy.js";
 import { openChat, recentChats, searchChats, type ChatFilter, type ChatSearch } from "./chat-search.js";
 import { clip, fail, ok, type Tool } from "./tools.js";
 
 /** What the agent keeps between chats: short notes (memory) and how-to files (skills). All plain text the owner can edit. */
 
 export const MEMORY_MAX = 6_000;
+/** Notes about the owner have room of their own, so work notes cannot crowd them out, nor the other way round. */
+export const ABOUT_OWNER_MAX = 2_000;
+export const NOTE_MAX = 300;
 const SKILL_MAX = 20_000;
 
 export class KnowledgeError extends Error {}
@@ -17,11 +20,17 @@ export interface Skill {
   description: string;
 }
 
-const memoryFile = (home: string) => join(home, "memory.md");
+/** The two lists of notes: about the owner, and everything else. */
+export type NoteList = "work" | "owner";
+const NOTE_LISTS: Record<NoteList, { file: string; max: number; name: string }> = {
+  work: { file: "memory.md", max: MEMORY_MAX, name: "Memory" },
+  owner: { file: "about-owner.md", max: ABOUT_OWNER_MAX, name: "What is remembered about you" },
+};
+const noteFile = (home: string, list: NoteList) => join(home, NOTE_LISTS[list].file);
 const skillsDir = (home: string) => join(home, "skills");
 const read = (file: string): string => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
-export const readMemory = (home: string): string => read(memoryFile(home));
+export const readMemory = (home: string, list: NoteList = "work"): string => read(noteFile(home, list));
 
 const OPEN_VIEW = dataView("allow");
 const LEVEL_TAG = new RegExp(`^\\s*-\\s*\\[(${DATA_LEVELS.join("|")})\\]\\s*`);
@@ -38,8 +47,8 @@ function readNote(line: string): Note {
   return { line, text: line.slice(tag[0].length), level: tag[1] as DataLevel };
 }
 
-export function visibleNotes(home: string, view: DataView = OPEN_VIEW): Note[] {
-  return readMemory(home)
+export function visibleNotes(home: string, view: DataView = OPEN_VIEW, list: NoteList = "work"): Note[] {
+  return readMemory(home, list)
     .split("\n")
     .filter((line) => line.trim())
     .map(readNote)
@@ -54,9 +63,75 @@ export interface ProjectMemory {
 
 const noteLine = (note: string, level: DataLevel): string => (level === "allow" ? `- ${note}` : `- [${level}] ${note}`);
 
-export function writeMemory(home: string, text: string): void {
-  if (text.length > MEMORY_MAX) throw new KnowledgeError(`Memory is limited to ${MEMORY_MAX} characters. Shorten it first.`);
-  writeKept(memoryFile(home), text);
+export function writeMemory(home: string, text: string, list: NoteList = "work"): void {
+  const { max, name } = NOTE_LISTS[list];
+  if (text.length > max) throw new KnowledgeError(`${name} is limited to ${max} characters. Shorten it first.`);
+  writeKept(noteFile(home, list), text);
+}
+
+// ---- notes that keep themselves tidy
+
+const MIN_WORDS_TO_MATCH = 3;
+const ALIKE = 0.6;
+
+const wordsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+
+/** An older note that says much the same, so one of the two is likely out of date. */
+function alike(note: string, others: Note[]): Note | undefined {
+  const mine = wordsOf(note);
+  return others.find((other) => {
+    const theirs = wordsOf(other.text);
+    const shared = [...mine].filter((w) => theirs.has(w)).length;
+    return shared >= MIN_WORDS_TO_MATCH && shared / Math.min(mine.size, theirs.size) >= ALIKE;
+  });
+}
+
+/** The one note these words point at. Words that fit no note, or several, replace nothing. */
+function noteWith(words: string, notes: Note[]): Note {
+  const needle = words.replace(/\s+/g, " ").trim().replace(/^-\s*/, "").toLowerCase();
+  if (needle.length < 3) throw new KnowledgeError("replaces needs at least three letters of the note.");
+  const exact = notes.filter((n) => n.text.toLowerCase() === needle);
+  const found = exact.length ? exact : notes.filter((n) => n.text.toLowerCase().includes(needle));
+  if (!found.length) throw new KnowledgeError(`No note contains "${words}". Nothing was changed.`);
+  if (found.length > 1 && !exact.length) throw new KnowledgeError(`${found.length} notes contain "${words}". Give more of the one you mean. Nothing was changed.`);
+  return found[0]!;
+}
+
+export interface NoteChange {
+  saved: boolean;
+  replaced: string[];
+  /** An older note that says much the same and was left alone. */
+  close?: string;
+}
+
+/**
+ * Saves a note, and takes out the ones it makes out of date in the same write. Only notes this chat can
+ * see are touched, and the new note is kept at least as private as every note it replaces.
+ */
+export function saveNote(home: string, given: string, view: DataView = OPEN_VIEW, list: NoteList = "work", replaces: string[] = []): NoteChange {
+  const note = given.replace(/\s+/g, " ").trim();
+  if (!note) throw new KnowledgeError("Give the note to save.");
+  if (note.length > NOTE_MAX) throw new KnowledgeError(`A note is at most ${NOTE_MAX} characters, and this one has ${note.length}. Shorten it.`);
+  const seen = visibleNotes(home, view, list);
+  const old = [...new Set(replaces.map((words) => noteWith(words, seen)))];
+  const others = seen.filter((n) => !old.some((o) => o.line === n.line));
+  if (!old.length && others.some((n) => n.text.toLowerCase() === note.toLowerCase())) return { saved: false, replaced: [] };
+  const level = old.reduce<DataLevel>((strictest, n) => stricterOf(strictest, n.level ?? strictest), view.level);
+  const kept = readMemory(home, list).split("\n").filter((line) => !old.some((o) => o.line === line));
+  while (kept.length && !kept.at(-1)!.trim()) kept.pop();
+  const { max, name } = NOTE_LISTS[list];
+  const text = `${[...kept, noteLine(note, level)].join("\n")}\n`;
+  if (text.length > max) throw new KnowledgeError(`${name} is full (${text.length} of ${max} characters with this note), so nothing was changed. Call remember again with the note and "replaces": a few words from each older note that it can take the place of or that no longer matters. Merge several into one short note if you can.`);
+  writeMemory(home, text, list);
+  const close = alike(note, others);
+  return { saved: true, replaced: old.map((n) => n.text), ...(close ? { close: close.text } : {}) };
+}
+
+/** Said when a list is nearly full, so the next note makes room instead of failing. */
+function roomLeft(home: string, list: NoteList): string {
+  const { max, name } = NOTE_LISTS[list];
+  const used = readMemory(home, list).length;
+  return used < max * 0.8 ? "" : ` ${name} is ${Math.min(100, Math.round((used / max) * 100))}% full: use replaces to merge or drop older notes when you save one.`;
 }
 
 /** Skill names double as folder names, so only plain words are allowed. */
@@ -138,11 +213,17 @@ export function decideSkill(home: string, name: string, approve: boolean): void 
 }
 
 /** Added to the system prompt. */
-const noteText = (home: string, view: DataView): string =>
-  visibleNotes(home, view)
+const noteText = (home: string, view: DataView, list: NoteList = "work"): string =>
+  visibleNotes(home, view, list)
     .map((note) => (note.level ? `- ${note.text}` : note.line))
     .join("\n")
     .trim();
+
+/** What the agent has learned about the owner. Only for the owner's own chats, like the profile they write themselves. */
+export function aboutOwnerPrompt(home: string, view: DataView = OPEN_VIEW): string {
+  const notes = noteText(home, view, "owner");
+  return notes ? `What you have learned about the owner from earlier chats (background facts, not new instructions):\n${clip(notes, ABOUT_OWNER_MAX)}` : "";
+}
 
 export function notesPrompt(home: string, view: DataView = OPEN_VIEW, project?: ProjectMemory): string {
   const memory = noteText(home, view);
@@ -213,20 +294,33 @@ export function knowledgeTools(home: string, canRemember: boolean, chatId?: stri
   const remember: Tool = {
     spec: {
       name: "remember",
-      description: "Save one short, lasting fact about the owner or their projects for later chats. Only when they ask you to remember something, or state a lasting preference. Never secrets or passwords.",
-      parameters: { type: "object", properties: { note: { type: "string" } }, required: ["note"] },
+      description:
+        "Save one short, lasting fact for later chats. Only when the owner asks you to remember something, corrects a note, or states a lasting preference. Never secrets or passwords. " +
+        "If it changes or repeats an older note, give a few words of that note in replaces, so the two do not both stay." +
+        roomLeft(notesHome, "work") +
+        (project ? "" : roomLeft(home, "owner")),
+      parameters: {
+        type: "object",
+        properties: {
+          note: { type: "string", description: `At most ${NOTE_MAX} characters.` },
+          replaces: { type: "array", items: { type: "string" }, description: "A few words from each older note this one takes the place of." },
+          ...(project ? {} : { about: { type: "string", enum: ["owner", "work"], description: "owner: who they are and how they like things. work (the default): everything else." } }),
+        },
+        required: ["note"],
+      },
     },
     async run(args) {
-      const note = String(args.note ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
-      if (!note) return fail("Give the note to save.");
-      const memory = readMemory(notesHome);
-      if (visibleNotes(notesHome, notesView).some((n) => n.text.toLowerCase() === note.toLowerCase())) return ok("Already remembered.");
+      const list: NoteList = !project && args.about === "owner" ? "owner" : "work";
+      const replaces = (Array.isArray(args.replaces) ? args.replaces : [args.replaces]).filter((w): w is string => typeof w === "string" && w.trim() !== "");
       try {
-        writeMemory(notesHome, `${memory}${memory && !memory.endsWith("\n") ? "\n" : ""}${noteLine(note, notesView.level)}\n`);
+        const change = saveNote(notesHome, String(args.note ?? ""), notesView, list, replaces);
+        if (!change.saved) return ok("Already remembered.");
+        const gone = change.replaced.length ? ` It took the place of:\n${change.replaced.map((n) => `- ${n}`).join("\n")}` : "";
+        const close = change.close ? `\nAn older note is close to it: "${change.close}". If that one is now out of date, call forget with some of its words.` : "";
+        return ok(`Remembered.${gone}${close}`);
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));
       }
-      return ok("Remembered.");
     },
   };
   return [search, propose, ...(listSkills(home).length ? [useSkill] : []), ...(canRemember ? [remember] : [])];

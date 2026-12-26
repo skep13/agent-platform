@@ -18,7 +18,7 @@ import type { Model, Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
 import { DiscordError } from "./discord.js";
-import { decideSkill, KnowledgeError, listPending, listSkills, MEMORY_MAX, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
+import { ABOUT_OWNER_MAX, decideSkill, KnowledgeError, listPending, listSkills, MEMORY_MAX, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
 import { VERSION } from "./updates.js";
 import { readYou, writeYou, YOU_LIMITS } from "./you.js";
 import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
@@ -1255,8 +1255,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
     app.get("/api/you", owned(() => ({ ...readYou(home), limits: YOU_LIMITS })));
     app.put("/api/you", limitBody, owned((_, b) => writeYou(home, b)));
-    app.get("/api/memory", owned(() => ({ text: readMemory(home) })));
-    app.put("/api/memory", limitBody, owned((_, b) => writeMemory(home, text(b.text))));
+    app.get("/api/memory", owned(() => ({ text: readMemory(home), limit: MEMORY_MAX, owner: { text: readMemory(home, "owner"), limit: ABOUT_OWNER_MAX } })));
+    app.put("/api/memory", limitBody, owned((_, b) => {
+      // Either list, or both. A list that is not named stays as it is.
+      if (b.owner !== undefined) writeMemory(home, text(b.owner), "owner");
+      if (b.owner === undefined || b.text !== undefined) writeMemory(home, text(b.text));
+    }));
     app.get("/api/skills", owned(() => ({ skills: listSkills(home), pending: listPending(home) })));
     app.post("/api/skills/:name/decision", limitBody, owned((c, b) => decideSkill(home, param(c, "name"), b.approve === true)));
     app.get("/api/skills/:name", owned((c) => ({ body: readSkill(home, param(c, "name")) })));
