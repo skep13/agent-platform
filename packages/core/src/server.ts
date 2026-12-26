@@ -1262,7 +1262,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (b.owner === undefined || b.text !== undefined) writeMemory(home, text(b.text));
     }));
     app.get("/api/skills", owned(() => ({ skills: listSkills(home), pending: listPending(home) })));
-    app.post("/api/skills/:name/decision", limitBody, owned((c, b) => decideSkill(home, param(c, "name"), b.approve === true)));
+    app.post("/api/skills/:name/decision", limitBody, owned((c, b) => decideSkill(home, param(c, "name"), b.approve === true, typeof b.seen === "string" ? b.seen : undefined)));
     app.get("/api/skills/:name", owned((c) => ({ body: readSkill(home, param(c, "name")) })));
     app.put("/api/skills/:name", limitBody, owned((c, b) => writeSkill(home, param(c, "name"), text(b.body))));
     app.delete("/api/skills/:name", owned((c) => removeSkill(home, param(c, "name"))));

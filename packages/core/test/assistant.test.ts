@@ -28,7 +28,7 @@ describe("memory and skills", () => {
     expect(knowledgePrompt(home)).toContain("release-notes: Write release notes");
     expect(() => writeSkill(home, "../escape", "x")).toThrow(/lower-case/);
     expect(() => writeMemory(home, "x".repeat(7000))).toThrow(/limited/);
-    expect(knowledgeTools(home, false).map((t) => t.spec.name)).toEqual(["search_chats", "propose_skill", "use_skill"]);
+    expect(knowledgeTools(home, false).map((t) => t.spec.name)).toEqual(["search_chats", "propose_skill", "use_skill", "improve_skill"]);
   });
 });
 

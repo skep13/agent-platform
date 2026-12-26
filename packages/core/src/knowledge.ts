@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeKept } from "./kept-file.js";
@@ -182,7 +183,41 @@ export function removeSkill(home: string, name: string): void {
 const pendingDir = (home: string) => join(home, "skills-pending");
 const MAX_PENDING = 10;
 
-export function listPending(home: string): (Skill & { body: string })[] {
+/** What a proposal was made from, so the owner sees what changes and an outdated one is not put in use. */
+interface ProposalNote {
+  why?: string;
+  /** Hash of the skill in use when this was proposed. Absent for a new skill. */
+  base?: string;
+}
+
+export interface PendingSkill extends Skill {
+  body: string;
+  /** Names exactly this text, so what is approved is what was read. */
+  hash: string;
+  why?: string;
+  /** The skill in use that this would replace. */
+  current?: string;
+  /** That skill was changed after this was proposed. */
+  outdated?: true;
+}
+
+const hashOf = (text: string): string => createHash("sha256").update(text).digest("hex");
+const pendingFile = (home: string, name: string) => join(pendingDir(home), `${name}.md`);
+const pendingNoteFile = (home: string, name: string) => join(pendingDir(home), `${name}.json`);
+const skillInUse = (home: string, name: string): string | undefined => (existsSync(skillFile(home, name)) ? read(skillFile(home, name)) : undefined);
+
+function proposalNote(home: string, name: string): ProposalNote {
+  try {
+    const saved = JSON.parse(read(pendingNoteFile(home, name)) || "{}") as Record<string, unknown>;
+    return { ...(typeof saved.why === "string" ? { why: saved.why } : {}), ...(typeof saved.base === "string" ? { base: saved.base } : {}) };
+  } catch {
+    return {};
+  }
+}
+
+const isOutdated = (note: ProposalNote, current: string | undefined): boolean => note.base !== undefined && (current === undefined || hashOf(current) !== note.base);
+
+export function listPending(home: string): PendingSkill[] {
   const dir = pendingDir(home);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
@@ -190,26 +225,52 @@ export function listPending(home: string): (Skill & { body: string })[] {
     .sort()
     .map((f) => {
       const body = read(join(dir, f));
-      return { name: f.slice(0, -3), description: describe(body), body };
+      const name = f.slice(0, -3);
+      const note = proposalNote(home, name);
+      const current = skillInUse(home, name);
+      return { name, description: describe(body), body, hash: hashOf(body), ...(note.why ? { why: note.why } : {}), ...(current === undefined ? {} : { current }), ...(isOutdated(note, current) ? { outdated: true as const } : {}) };
     });
 }
 
-export function proposeSkill(home: string, name: string, body: string, limit = MAX_PENDING): void {
+export function proposeSkill(home: string, name: string, body: string, limit = MAX_PENDING, why = ""): void {
   skillFile(home, name); // checks the name
   if (!body.trim() || body.length > SKILL_MAX) throw new KnowledgeError(`A skill needs text, at most ${SKILL_MAX} characters.`);
   const waiting = listPending(home);
   if (waiting.length >= limit && !waiting.some((s) => s.name === name)) throw new KnowledgeError("Too many skills are already waiting for approval.");
   mkdirSync(pendingDir(home), { recursive: true });
-  writeFileSync(join(pendingDir(home), `${name}.md`), body);
+  const current = skillInUse(home, name);
+  const reason = why.replace(/\s+/g, " ").trim().slice(0, 300);
+  writeFileSync(pendingNoteFile(home, name), JSON.stringify({ ...(reason ? { why: reason } : {}), ...(current === undefined ? {} : { base: hashOf(current) }) }));
+  writeFileSync(pendingFile(home, name), body);
 }
 
-/** Approving moves it into use, replacing a skill of the same name. */
-export function decideSkill(home: string, name: string, approve: boolean): void {
+/** Offers a change to one passage of a skill in use. The passage must be there exactly once, so it was really read. */
+export function proposeSkillChange(home: string, name: string, oldText: string, newText: string, why: string): void {
+  const current = readSkill(home, name);
+  const waiting = listPending(home).find((s) => s.name === name && !s.outdated);
+  const from = waiting?.body ?? current;
+  if (!oldText.trim()) throw new KnowledgeError("old_text is empty. Give the passage to change, copied from the skill.");
+  const at = from.indexOf(oldText);
+  if (at === -1) throw new KnowledgeError(`old_text is not in ${waiting ? "the change to this skill that already waits for the owner" : "that skill"}. Load it with use_skill and copy the passage exactly.`);
+  if (from.indexOf(oldText, at + 1) !== -1) throw new KnowledgeError("old_text is there more than once. Add the lines around it.");
+  const body = from.slice(0, at) + newText + from.slice(at + oldText.length);
+  if (body === from) throw new KnowledgeError("That changes nothing.");
+  proposeSkill(home, name, body, MAX_PENDING, [waiting?.why, why].filter(Boolean).join(" · "));
+}
+
+/** Approving moves it into use, replacing a skill of the same name. `seen` is the hash of the text the owner read. */
+export function decideSkill(home: string, name: string, approve: boolean, seen?: string): void {
   skillFile(home, name);
-  const file = join(pendingDir(home), `${name}.md`);
+  const file = pendingFile(home, name);
   if (!existsSync(file)) throw new KnowledgeError("No such proposal.");
-  if (approve) writeSkill(home, name, readFileSync(file, "utf8"));
+  if (approve) {
+    const body = readFileSync(file, "utf8");
+    if (seen !== undefined && seen !== hashOf(body)) throw new KnowledgeError("This proposal changed since you opened it. Read it again, then decide.");
+    if (isOutdated(proposalNote(home, name), skillInUse(home, name))) throw new KnowledgeError(`"${name}" changed after this was proposed, so approving would undo that. Reject it, and ask for it again.`);
+    writeSkill(home, name, body);
+  }
   rmSync(file);
+  rmSync(pendingNoteFile(home, name), { force: true });
 }
 
 /** Added to the system prompt. */
@@ -242,7 +303,7 @@ export function knowledgePrompt(home: string, view: DataView = OPEN_VIEW, projec
     notesPrompt(home, view, project),
     skills.length ? `Skills you can load with use_skill when the task matches:\n${skills.map((s) => `- ${s.name}: ${s.description}`).join("\n")}` : "",
   ]
-    .concat(`${canSearch ? "Use search_chats to recall earlier work. " : ""}After a task with several steps that is likely to come up again, you may offer it as a skill with propose_skill; the owner decides.`)
+    .concat(`${canSearch ? "Use search_chats to recall earlier work. " : ""}After a task with several steps that is likely to come up again, you may offer it as a skill with propose_skill; the owner decides.${skills.length ? " If a skill you used was wrong or missed a step, offer the fix with improve_skill." : ""}`)
     .filter(Boolean)
     .join("\n\n");
 }
@@ -274,8 +335,34 @@ export function knowledgeTools(home: string, canRemember: boolean, chatId?: stri
     },
     async run(args) {
       try {
-        proposeSkill(home, String(args.name ?? ""), String(args.body ?? ""));
+        const name = String(args.name ?? "");
+        if (listSkills(home).some((s) => s.name === name)) return fail(`There is already a skill called "${name}". Load it with use_skill, then offer the change with improve_skill.`);
+        proposeSkill(home, name, String(args.body ?? ""));
         return ok("Proposed. It is not in use until the owner approves it under Skills.");
+      } catch (e) {
+        return fail(e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+  const improve: Tool = {
+    spec: {
+      name: "improve_skill",
+      description: "Offer a change to a skill you have, when it was wrong, out of date or missed a step, or when the owner corrected how you did that kind of work. Load it with use_skill first. The owner sees what changes and decides. No secrets.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          old_text: { type: "string", description: "The passage to change, copied exactly from the skill." },
+          new_text: { type: "string", description: "What it should say instead. To add a step, repeat old_text with the step added." },
+          why: { type: "string", description: "One sentence: what went wrong or what was learned." },
+        },
+        required: ["name", "old_text", "new_text", "why"],
+      },
+    },
+    async run(args) {
+      try {
+        proposeSkillChange(home, String(args.name ?? ""), String(args.old_text ?? ""), String(args.new_text ?? ""), String(args.why ?? ""));
+        return ok("Offered. The skill stays as it is until the owner approves the change under Skills.");
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));
       }
@@ -323,5 +410,5 @@ export function knowledgeTools(home: string, canRemember: boolean, chatId?: stri
       }
     },
   };
-  return [search, propose, ...(listSkills(home).length ? [useSkill] : []), ...(canRemember ? [remember] : [])];
+  return [search, propose, ...(listSkills(home).length ? [useSkill, improve] : []), ...(canRemember ? [remember] : [])];
 }
