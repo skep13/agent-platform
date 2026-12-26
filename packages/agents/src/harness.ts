@@ -87,7 +87,7 @@ export interface CheckReport {
 }
 
 const NOT_CODE = new Set([".md", ".mdx", ".txt", ".rst", ".adoc", ".csv", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"]);
-const isCode = (path: string): boolean => !NOT_CODE.has(extname(path).toLowerCase());
+export const isCodeFile = (path: string): boolean => !NOT_CODE.has(extname(path).toLowerCase());
 
 const CHECK_SCRIPTS = ["check", "test", "typecheck", "lint", "build"];
 const CHECK_PROGRAMS = new Set(["pytest", "unittest", "vitest", "jest", "mocha", "tsc", "eslint", "ruff", "mypy", "phpunit", "rspec", "ctest", "tox", "nox"]);
@@ -186,7 +186,7 @@ export class CheckWatch {
 
   note(tool: string, args: Record<string, unknown>, ok: boolean): void {
     if (tool === "write_file" || tool === "edit_file") {
-      if (!ok || !isCode(String(args.path ?? ""))) return;
+      if (!ok || !isCodeFile(String(args.path ?? ""))) return;
       this.changed = true;
       this.last = undefined;
       this.forget();

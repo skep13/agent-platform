@@ -39,6 +39,7 @@ import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
 import { PushService, pushNotice } from "./push.js";
 import { namesSubscription, subscriptionId } from "./subscriptions.js";
 import { readTaskBudget } from "./budgets.js";
+import { secondLookOn, setSecondLook } from "./second-look.js";
 import { DATA_LEVELS, isDataLevel, readProviderRule, type ProviderRule } from "./data-policy.js";
 import { OWNER_NAME } from "./guard.js";
 import { DEFAULT_APPROVALS, ownsItem, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
@@ -1255,6 +1256,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
     app.get("/api/you", owned(() => ({ ...readYou(home), limits: YOU_LIMITS })));
     app.put("/api/you", limitBody, owned((_, b) => writeYou(home, b)));
+    app.get("/api/second-look", owned(() => ({ on: secondLookOn(home) })));
+    app.put("/api/second-look", limitBody, owned((_, b) => {
+      if (typeof b.on !== "boolean") throw new KnowledgeError('Give {"on": true} or {"on": false}.');
+      setSecondLook(home, b.on);
+      return { on: b.on };
+    }));
     app.get("/api/memory", owned(() => ({ text: readMemory(home), limit: MEMORY_MAX, owner: { text: readMemory(home, "owner"), limit: ABOUT_OWNER_MAX } })));
     app.put("/api/memory", limitBody, owned((_, b) => {
       // Either list, or both. A list that is not named stays as it is.

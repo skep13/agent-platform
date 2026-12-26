@@ -40,6 +40,7 @@ import { startRunTool, type RunRequest } from "./run-tool.js";
 import type { SecretDesk, SecretUser } from "./secret-tools.js";
 import { HARNESS_MARK } from "./agent.js";
 import { exploreTool } from "./explore.js";
+import { lastSaid, secondLookOn, takeSecondLook } from "./second-look.js";
 import type { CheckReport } from "./harness.js";
 import { UntrustedGitError } from "./git-hardening.js";
 import { clip, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
@@ -731,6 +732,30 @@ export class ChatService {
           return notes;
         },
         keepWorkOnError: true,
+        ...(l.mode === "build" && !readOnlyFolder(l.sandbox) && secondLookOn(this.deps.home)
+          ? {
+              secondLook: (claim, checks) =>
+                takeSecondLook(
+                  {
+                    provider,
+                    model: model.name,
+                    turn,
+                    root: l.sandbox.path,
+                    request: [expanded, ...read].join("\n\n"),
+                    before: lastSaid(l.history),
+                    changes: async () => this.hideIn(await diffSandbox(l.sandbox, signal, l.checkpoints.at(-1) ?? l.base)),
+                    signal,
+                    contextTokens: profile.contextTokens,
+                    temperature: profile.temperature,
+                    ...(this.deps.secrets ? { hide: this.hide } : {}),
+                    onStep,
+                    onNotice: (text) => this.emit(l, { type: "notice", text }),
+                  },
+                  claim,
+                  checks,
+                ),
+            }
+          : {}),
         onNotice: (text) => this.emit(l, { type: "notice", text }),
         pinned: () => (l.todos.length ? `The to-do list:\n${l.todos.map((t) => `- [${t.status}] ${t.text}`).join("\n")}` : ""),
         onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),
