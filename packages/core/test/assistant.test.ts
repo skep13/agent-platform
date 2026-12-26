@@ -6,7 +6,8 @@ import { createAssistant } from "../src/assistant.js";
 import { jailAvailable } from "../src/jail.js";
 import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
-import { decideSkill, knowledgePrompt, knowledgeTools, listPending, listSkills, proposeSkill, searchChats, readMemory, writeMemory, writeSkill } from "../src/knowledge.js";
+import { decideSkill, knowledgePrompt, knowledgeTools, listPending, listSkills, proposeSkill, readMemory, writeMemory, writeSkill } from "../src/knowledge.js";
+import { searchChats } from "../src/chat-search.js";
 import type { TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { nextRun, Scheduler } from "../src/schedules.js";
@@ -260,9 +261,9 @@ describe("proposed skills and past chats", () => {
   it("finds what was said in an earlier chat", () => {
     const home = tmp();
     new SessionStore(home).save({ id: "old1", repo: "/r", sandboxPath: "/r", branch: "", base: "", checkpoints: [], mode: "plan", todos: [], title: "Printer", created: new Date().toISOString(), updated: new Date().toISOString(), history: [{ role: "user", content: "The printer address is 10.0.0.9" }] });
-    expect(searchChats(home, "printer address")).toContain("10.0.0.9");
-    expect(searchChats(home, "printer", "old1")).toBe("");
-    expect(searchChats(home, "zebra")).toBe("");
+    expect(searchChats({ home }, "printer address")).toContain("10.0.0.9");
+    expect(searchChats({ home, current: "old1" }, "printer")).toBe("");
+    expect(searchChats({ home }, "zebra")).toBe("");
   });
 });
 

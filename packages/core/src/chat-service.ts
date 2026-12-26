@@ -26,7 +26,8 @@ import {
   type Sandbox,
 } from "./sandbox.js";
 import { youPrompt } from "./you.js";
-import { knowledgePrompt, knowledgeTools, type ChatFilter, type ProjectMemory } from "./knowledge.js";
+import { knowledgePrompt, knowledgeTools, type ProjectMemory } from "./knowledge.js";
+import type { ChatFilter } from "./chat-search.js";
 import { chatOnSharedFolder, opensOnSharedFolder } from "./shared-folder.js";
 import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
 import type { Browser } from "./browser.js";

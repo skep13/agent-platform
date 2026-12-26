@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from "node:path";
 import { writeKept } from "./kept-file.js";
 import { DATA_LEVELS, dataView, type DataLevel, type DataView } from "./data-policy.js";
-import { SessionStore, type SavedSession } from "./sessions.js";
+import { openChat, recentChats, searchChats, type ChatFilter, type ChatSearch } from "./chat-search.js";
 import { clip, fail, ok, type Tool } from "./tools.js";
 
 /** What the agent keeps between chats: short notes (memory) and how-to files (skills). All plain text the owner can edit. */
@@ -137,33 +137,6 @@ export function decideSkill(home: string, name: string, approve: boolean): void 
   rmSync(file);
 }
 
-// ---- past chats
-
-/** The best matching passages from saved chats: what was asked and what was answered. */
-const inOtherProject = (chatProject: string | undefined, project: string | undefined): boolean => chatProject !== undefined && chatProject !== project;
-
-export type ChatFilter = (s: SavedSession) => boolean;
-
-const EVERY_CHAT: ChatFilter = () => true;
-
-export function searchChats(home: string, query: string, skip?: string, view: DataView = OPEN_VIEW, project?: string, shown: ChatFilter = EVERY_CHAT): string {
-  const words = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_.-]{3,}/gu) ?? [])].slice(0, 12);
-  if (!words.length) return "";
-  const hits: { score: number; line: string; at: string }[] = [];
-  for (const s of new SessionStore(home).list()) {
-    if (s.id === skip || !view.sees(s.data, s.providers) || inOtherProject(s.project, project) || !shown(s)) continue;
-    for (const m of s.history) {
-      if ((m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || !m.content) continue;
-      const lower = m.content.toLowerCase();
-      const found = words.filter((w) => lower.includes(w));
-      if (!found.length) continue;
-      const from = Math.max(0, lower.indexOf(found[0]!) - 100);
-      hits.push({ score: found.length, at: s.updated, line: `[${s.updated.slice(0, 10)} "${s.title}"] ${m.role === "user" ? "owner" : "you"}: ${m.content.slice(from, from + 400).replace(/\s+/g, " ")}` });
-    }
-  }
-  return hits.sort((a, b) => b.score - a.score || b.at.localeCompare(a.at)).slice(0, 8).map((h) => h.line).join("\n\n");
-}
-
 /** Added to the system prompt. */
 const noteText = (home: string, view: DataView): string =>
   visibleNotes(home, view)
@@ -194,13 +167,22 @@ export function knowledgePrompt(home: string, view: DataView = OPEN_VIEW, projec
 }
 
 /** `canRemember` is off for unattended runs, so text read from a file cannot plant lasting notes. */
-export function knowledgeTools(home: string, canRemember: boolean, chatId?: string, view: DataView = OPEN_VIEW, project?: ProjectMemory, shown: ChatFilter = EVERY_CHAT): Tool[] {
+export function knowledgeTools(home: string, canRemember: boolean, chatId?: string, view: DataView = OPEN_VIEW, project?: ProjectMemory, shown: ChatFilter = () => true): Tool[] {
   const notesHome = project?.home ?? home;
   const notesView = project?.view ?? view;
   const search: Tool = {
-    spec: { name: "search_chats", description: "Search earlier chats with the owner for words from what you want to recall.", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
+    spec: {
+      name: "search_chats",
+      description: "Search earlier chats with the owner, best match first. Use the distinctive words of what you want to recall. Each result has a reference like k3f9#12: give it as open to read the messages around it. With neither, it lists the latest chats.",
+      parameters: { type: "object", properties: { query: { type: "string" }, open: { type: "string", description: "A reference from an earlier result." }, days: { type: "integer", description: "Only chats from the last so many days." } } },
+    },
     async run(args) {
-      return ok(searchChats(home, String(args.query ?? ""), chatId, view, project?.id, shown) || "Nothing found in earlier chats.");
+      const scope: ChatSearch = { home, view, shown, ...(chatId === undefined ? {} : { current: chatId }), ...(project ? { project: project.id } : {}), ...(Number(args.days) > 0 ? { days: Number(args.days) } : {}) };
+      const wanted = String(args.open ?? "").trim();
+      if (wanted) return ok(openChat(scope, wanted) || "No such place in an earlier chat. Search again for a fresh reference.");
+      const query = String(args.query ?? "").trim();
+      if (query) return ok(searchChats(scope, query) || "Nothing found in earlier chats. Try other words for it.");
+      return ok(recentChats(scope) || "No earlier chats.");
     },
   };
   const propose: Tool = {
