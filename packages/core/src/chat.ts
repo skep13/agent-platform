@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { formatStep } from "./code.js";
 import { asksEveryTime, keepsWholeCommand, programName, type Tier } from "./safety.js";
+import { addEarlier } from "./earlier.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent } from "./agent.js";
 import { exploreTool } from "./explore.js";
@@ -307,8 +308,10 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const allTools = (): Tool[] => [...defaultTools(), todoTool, ...mcp.tools, guideTool(), ...annexTools(annex)];
   const toolsFor = (): Tool[] => (mode === "plan" ? allTools().filter((t) => READ_ONLY.has(t.spec.name)) : allTools());
   let history: AgentMessage[] = [];
+  let earlier: AgentMessage[] = [];
   if (saved) {
     history = saved.history;
+    earlier = Array.isArray(saved.earlier) ? saved.earlier : [];
     todos = saved.todos ?? [];
     if (mode === "build") mode = saved.mode;
   }
@@ -331,6 +334,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         model: choice?.model,
         mode,
         history,
+        ...(earlier.length ? { earlier } : {}),
         todos,
         title,
         created,
@@ -443,6 +447,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     const chosen = choice;
     const signal = io.turnSignal?.();
     let streamed = false;
+    const forgotten: AgentMessage[] = [];
     const spinner = io.banner ? createSpinner(io.write) : undefined;
     spin = spinner;
     spinner?.start();
@@ -484,10 +489,12 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         onNotice: (text) => io.line(`(${text})`),
         pinned: () => (todos.length ? `The to-do list:\n${todos.map((t) => `- [${t.status}] ${t.text}`).join("\n")}` : ""),
         onCompact: (before, after) => io.line(`(older messages summarised: ~${before} to ~${after} tokens)`),
+        onForgotten: (messages) => forgotten.push(...messages),
       });
       spinner?.stop();
       ensureLine();
       history = result.messages.slice(1);
+      earlier = addEarlier(earlier, forgotten);
       if (!streamed && result.summary) io.line(result.summary);
       if (result.stopReason === "max_turns") io.line('(stopped after many steps. Say "continue" to go on.)');
       if (result.stopReason === "stopped") io.line("(stopped)");
@@ -642,6 +649,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         return "ok";
       case "clear":
         history = [];
+        earlier = [];
         io.line("Conversation cleared (your changes stay).");
         return "ok";
       case "compact": {
@@ -650,6 +658,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         const before = estimateTokens(history);
         const compacted = await compactMessages([{ role: "system", content: "" }, ...history], async (t) => (await turn({ provider: c.provider, model: c.model, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content, 4).catch(() => null);
         if (compacted) {
+          earlier = addEarlier(earlier, history.slice(0, history.length - (compacted.length - 2)));
           history = compacted.slice(1);
           io.line(`summarised: ~${before} to ~${estimateTokens(history)} tokens`);
         } else io.line("Nothing to summarise yet.");

@@ -1,6 +1,6 @@
 import { HARNESS_MARK } from "./agent.js";
-import { SUMMARY_PREFIX } from "./context.js";
 import { dataView, type DataView } from "./data-policy.js";
+import { wholeChat } from "./earlier.js";
 import type { AgentMessage } from "./llm.js";
 import { isTooOld, SessionStore, type SavedSession } from "./sessions.js";
 
@@ -78,10 +78,10 @@ export function wordsOf(text: string): string[] {
   return out;
 }
 
-function passagesOf(messages: AgentMessage[], hideSummary: boolean): Passage[] {
+function passagesOf(messages: AgentMessage[]): Passage[] {
   const out: Passage[] = [];
   messages.forEach((m, at) => {
-    if (!isSaid(m, hideSummary)) return;
+    if (!isSaid(m)) return;
     for (let from = 0; from < m.content.length; from += PASSAGE_CHARS) {
       const text = m.content.slice(from, from + PASSAGE_CHARS);
       const words = new Map<string, number>();
@@ -94,12 +94,10 @@ function passagesOf(messages: AgentMessage[], hideSummary: boolean): Passage[] {
 }
 
 /** Something the owner or the agent said, as opposed to tool output and what the harness adds. */
-function isSaid(m: AgentMessage, hideSummary: boolean): m is AgentMessage & { content: string } {
+function isSaid(m: AgentMessage): m is AgentMessage & { content: string } {
   if ((m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || !m.content.trim()) return false;
-  return !m.content.startsWith(HARNESS_MARK) && !TOOL_RESULT_AS_TEXT.test(m.content) && !(hideSummary && m.content.startsWith(SUMMARY_PREFIX));
+  return !m.content.startsWith(HARNESS_MARK) && !TOOL_RESULT_AS_TEXT.test(m.content);
 }
-
-const wholeOf = (s: SavedSession): AgentMessage[] => [...(s.earlier ?? []), ...s.history];
 
 const indexes = new Map<string, Map<string, Indexed>>();
 
@@ -116,7 +114,7 @@ function indexed(home: string): Map<string, Indexed> {
     if (!saved) known.delete(id);
     else {
       const { history: _history, earlier, ...rest } = saved;
-      known.set(id, { stamp, about: { ...rest, history: [] }, title: new Set(wordsOf(saved.title)), passages: passagesOf(wholeOf(saved), earlier !== undefined), earlier: earlier?.length ?? 0 });
+      known.set(id, { stamp, about: { ...rest, history: [] }, title: new Set(wordsOf(saved.title)), passages: passagesOf(wholeChat(saved)), earlier: earlier?.length ?? 0 });
     }
   }
   return known;
@@ -218,9 +216,9 @@ export function openChat(search: ChatSearch, reference: string): string {
   if (!chat || !maySee({ ...search, days: undefined }, chat.about)) return "";
   const saved = new SessionStore(search.home).load(id);
   if (!saved) return "";
-  const said = wholeOf(saved)
+  const said = wholeChat(saved)
     .map((m, i) => ({ m, i }))
-    .filter(({ m, i }) => isSaid(m, saved.earlier !== undefined) && (id !== search.current || i < chat.earlier));
+    .filter(({ m, i }) => isSaid(m) && (id !== search.current || i < chat.earlier));
   const middle = said.findIndex(({ i }) => i === Number(at));
   if (middle === -1) return "";
   const lines = said.slice(Math.max(0, middle - OPEN_AROUND), middle + OPEN_AROUND + 1).map(({ m, i }) => {

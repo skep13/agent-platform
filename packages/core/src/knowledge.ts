@@ -315,7 +315,7 @@ export function knowledgeTools(home: string, canRemember: boolean, chatId?: stri
   const search: Tool = {
     spec: {
       name: "search_chats",
-      description: "Search earlier chats with the owner, best match first. Use the distinctive words of what you want to recall. Each result has a reference like k3f9#12: give it as open to read the messages around it. With neither, it lists the latest chats.",
+      description: "Search earlier chats with the owner, best match first. Use the distinctive words of what you want to recall. Each result has a reference like k3f9#12: give it as open to read the messages around it. With neither, it lists the latest chats. It also finds the start of this chat once that was summarised.",
       parameters: { type: "object", properties: { query: { type: "string" }, open: { type: "string", description: "A reference from an earlier result." }, days: { type: "integer", description: "Only chats from the last so many days." } } },
     },
     async run(args) {

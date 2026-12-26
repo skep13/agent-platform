@@ -73,6 +73,8 @@ export interface AgentOptions<Container = unknown> {
   /** The model's context size in tokens. When the conversation nears it, older turns are summarised. */
   contextTokens?: number;
   onCompact?: (before: number, after: number) => void;
+  /** The messages a summary just took the place of, for a client that keeps the whole conversation. */
+  onForgotten?: (messages: AgentMessage[]) => void;
   temperature?: number;
   container?: Container;
   /** Messages the owner sent while the agent was working. Asked for before every model turn; each is handed over once. */
@@ -268,6 +270,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
       const summary = compacted[1]!;
       const lostImages = opts.images?.length && !compacted.some((m) => m.role === "user" && "images" in m && m.images?.length);
       if (lostImages && summary.role === "user") compacted[1] = { ...summary, images: opts.images };
+      opts.onForgotten?.(messages.slice(1, messages.length - (compacted.length - 2)));
       messages.splice(0, messages.length, ...compacted);
     }
     if (compacted || dropped) opts.onCompact?.(before, estimateTokens(messages));
