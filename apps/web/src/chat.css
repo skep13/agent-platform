@@ -333,3 +333,9 @@ html.snow :is(.rail, .topbar, .sidebar) { background: color-mix(in srgb, var(--p
 html.snow .tc-main { background: color-mix(in srgb, var(--bg) 45%, transparent); }
 @media (max-width: 720px) { html.snow .app-chat.menu-open .rail { background: var(--panel); } }
 html.snow .composer { background: transparent; }
+.note-list { display: grid; gap: 8px; }
+.note-list + .note-list { margin-top: 16px; }
+.annex .note-list textarea.field.tall { min-height: 0; height: 9rem; }
+.note-list .actions { align-items: center; }
+.proposal .diff span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-list :is(h3, p) { margin: 0; }

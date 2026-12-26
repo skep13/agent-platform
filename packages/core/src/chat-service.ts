@@ -27,7 +27,7 @@ import {
   type Sandbox,
 } from "./sandbox.js";
 import { youPrompt } from "./you.js";
-import { aboutOwnerPrompt, knowledgePrompt, knowledgeTools, learnRequest, type ProjectMemory } from "./knowledge.js";
+import { aboutOwnerPrompt, asTyped, knowledgePrompt, knowledgeTools, learnRequest, type ProjectMemory } from "./knowledge.js";
 import type { ChatFilter } from "./chat-search.js";
 import { chatOnSharedFolder, opensOnSharedFolder } from "./shared-folder.js";
 import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
@@ -1077,7 +1077,7 @@ export function viewOf(history: AgentMessage[]): ChatMessageView[] {
   const out: ChatMessageView[] = [];
   for (const m of history) {
     if (m.role === "user" && typeof m.content === "string" && m.content.startsWith(HARNESS_MARK)) continue;
-    else if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: m.content });
+    else if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: asTyped(m.content) });
     else if (m.role === "assistant") {
       if (m.content) out.push({ role: "assistant", text: m.content });
       for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: stepLine(c) });

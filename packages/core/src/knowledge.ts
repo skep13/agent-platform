@@ -308,6 +308,8 @@ export function knowledgePrompt(home: string, view: DataView = OPEN_VIEW, projec
     .join("\n\n");
 }
 
+const LEARN_FROM = "Look back over this chat for a way of working that is worth keeping as a skill.";
+const LEARN_WHAT = "What I want kept: ";
 const LEARN = /^\/learn(?:\s+([\s\S]*))?$/;
 
 /** `/learn [what]` in a chat: the owner asks for a skill from what was just done. Null for any other message. */
@@ -316,12 +318,19 @@ export function learnRequest(text: string): string | null {
   if (!asked) return null;
   const about = asked[1]?.trim();
   return [
-    "Look back over this chat for a way of working that is worth keeping as a skill.",
-    ...(about ? [`What I want kept: ${about}`] : []),
+    LEARN_FROM,
+    ...(about ? [`${LEARN_WHAT}${about}`] : []),
     "If a skill you already have covers it, load that and offer the change with improve_skill. Otherwise offer a new one with propose_skill.",
     "Write down only what worked here, with the order of the steps, how to check the result, and any mistake to avoid. Leave out secrets and details that only mattered today.",
     "If nothing here would help another time, say so and offer nothing.",
   ].join("\n");
+}
+
+/** What the owner typed, for a message that `learnRequest` made longer. */
+export function asTyped(message: string): string {
+  if (!message.startsWith(`${LEARN_FROM}\n`)) return message;
+  const [, second = ""] = message.split("\n");
+  return second.startsWith(LEARN_WHAT) ? `/learn ${second.slice(LEARN_WHAT.length)}` : "/learn";
 }
 
 /** `canRemember` is off for unattended runs, so text read from a file cannot plant lasting notes. */

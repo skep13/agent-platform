@@ -127,7 +127,7 @@ export function Skills({ fail, use }: Props & { use: (name: string) => void }) {
       <button className="primary" onClick={() => setEdit({ name: "", body: SKILL_TEMPLATE, fresh: true })}>New skill</button>
       {data?.pending.map((s) => (
         <div key={s.name} className="card proposal">
-          <b>{s.current === undefined ? "Proposed by the agent" : "The agent would change your skill"}: {s.name}</b>
+          <b>{s.current === undefined ? "Proposed by the agent" : "The agent suggests a change to your skill"}: {s.name}</b>
           {s.why && <p>Why: {s.why}</p>}
           {s.current === undefined ? <pre>{s.body}</pre> : <Diff patch={lineChanges(s.current, s.body)} />}
           {s.outdated && <p className="notice">Your skill has changed since, so this can't be approved. Reject it, and ask for it again if you still want it.</p>}
