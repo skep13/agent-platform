@@ -23,6 +23,7 @@ export const LEFT_OUT = [
   "docs/DESIGN.md",
   "docs/DEV-SITE.md",
   "docs/HARNESS-FEATURES.md",
+  "docs/HARNESS-COMPARISON.md",
   "docs/HOSTING.md",
   "docs/PARTNERS.md",
   "docs/RATIONALE.md",

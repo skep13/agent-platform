@@ -38,6 +38,14 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-26 · Claude · Ideas from five other agents, in Oriel
+
+- Branch `oriel-harness-features`, not pushed. The ranked list, what was left out and why: `docs/HARNESS-COMPARISON.md`.
+- New files: `chat-search.ts`, `earlier.ts`, `second-look.ts` (core), `line-changes.ts` (web). `runAgent` has two new hooks, `onForgotten`
+  and `secondLook`. `searchChats` moved out of `knowledge.ts` and takes one object. `remember` counts as a tool that reads other work.
+- The second look is off by default and only tested with scripted models. Next: measure it on a real local model, with and without,
+  before anyone turns it on for everybody.
+
 ### 2026-12-24 · Claude · One bad item no longer stops Annex handing out work
 
 - A test question sent in the wrong shape made the hub's loop fail every second, before it reached the projects. Every step and every

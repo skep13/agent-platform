@@ -216,6 +216,15 @@ Also: profile name call me nickname personal preferences style tone about answer
 
 Open **Settings**, then **Your profile**. You can set your name, what it should call you, what you do and how it should answer. It is kept on your computer, and sent with your chats to the model that answers them. For single facts, say "remember that…" in a chat instead.
 
+### What does Oriel remember, and how do I change it?
+Also: memory notes forget wrong old out of date learn skill how-to
+
+Say "remember that…" and it saves a short note. If the note changes an older one, it replaces it. Say "forget…" to remove one. Under **Settings**, then **Memory**, you can read and edit everything: one list is about you, the other is about your work.
+
+It can also search your earlier chats, so you can ask "what did we decide about the printer?".
+
+A skill is a how-to it follows when a task matches. Type `/learn` after something went well and it offers to keep it as a skill, or to improve one you have. Nothing is used until you approve it under **Skills**. All of this stays on your computer.
+
 ### How does Oriel update itself?
 Also: upgrade version new release automatic auto github
 
@@ -244,6 +253,7 @@ Type `/` to see every command. The ones you'll use most:
 - `/model` changes the model.
 - `/diff`, `/apply`, `/undo` and `/discard` deal with changes.
 - `/memory`, `/skills` and `/schedule` open those panels.
+- `/learn` offers to keep what you just did as a skill.
 - `/job` hands the work to a job that carries on without you.
 
 Type `@` to point at a file, or drop files on the page.
@@ -262,6 +272,8 @@ Yes. Type it and send as usual: the model reads it before its next step. The squ
 Also: checked passed failed not run trust verify tests
 
 After Oriel changes code it adds a line saying which check ran last and whether it passed, or that none was run. That line comes from Oriel, not from the model. A project needs a test or check it can run, such as `npm test`, for this to say much.
+
+For more care, turn on **Second look at code** in **Settings**. Before Oriel says a change is done, a helper that can only read compares it with what you asked for, and Oriel gets one chance to fix what it finds. It is off at first because it takes longer, and the helper can be wrong too.
 
 ### Why does Oriel keep asking me?
 Also: approval permission allow deny always confirm safe security
