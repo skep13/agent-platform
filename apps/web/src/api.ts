@@ -189,6 +189,11 @@ export interface Model {
   contextTokens?: number;
   /** Whether its replies held reasoning. Missing until it has answered. */
   thinks?: boolean;
+  /** What its maker calls it. */
+  title?: string;
+  /** How hard it can be told to think. Missing when that can't be set. */
+  efforts?: string[];
+  isOlder?: boolean;
   usage?: { enabled: boolean; reason: string | null };
 }
 

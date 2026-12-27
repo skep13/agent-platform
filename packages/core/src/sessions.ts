@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Effort } from "@agent-platform/registry";
 import type { AgentMessage } from "./llm.js";
 import { replaceFile } from "./replace-file.js";
 import type { TodoItem } from "./tools-extra.js";
@@ -33,6 +34,8 @@ export interface SavedSession {
   mode: "plan" | "build";
   /** It works by itself: the safety check in auto.ts answers for the owner. */
   auto?: true;
+  /** How hard the owner wants the model to think. */
+  effort?: Effort;
   /** The Claude or ChatGPT session this chat goes on in, and how much of the history it has seen. */
   accountSession?: AccountSession;
   history: AgentMessage[];

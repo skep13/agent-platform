@@ -6,7 +6,7 @@ import { listModels } from "./llm.js";
 import { SUBSCRIPTION_IDS } from "./subscription-config.js";
 import { subscriptionId, SubscriptionWorkers } from "./subscriptions.js";
 
-export { scoreFor, type Lister, type Model, type ProviderStatus, type ScoreSource } from "@agent-platform/registry";
+export { EFFORTS, scoreFor, type Effort, type Lister, type Model, type ProviderStatus, type ScoreSource } from "@agent-platform/registry";
 
 function subscriptionModels(config: Config, workers: SubscriptionWorkers): Model[] {
   return SUBSCRIPTION_IDS.map((name) => {

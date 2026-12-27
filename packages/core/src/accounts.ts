@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Hono } from "hono";
@@ -10,7 +10,7 @@ import { delegateEnv, findOnPath, NO_DELEGATE, resolveLaunch } from "./delegates
 import { commandsNeedShield } from "./jail.js";
 import type { AgentMessage } from "./llm.js";
 import { ownerOnly } from "./ops-routes.js";
-import type { Model } from "./registry.js";
+import { EFFORTS, type Effort, type Model } from "./registry.js";
 import type { Env, RouteMount } from "./server.js";
 import { clip, describeCall } from "./tools.js";
 
@@ -108,13 +108,66 @@ const STALE_MS = 60_000;
 const SIGN_IN_LIMIT_MS = 5 * 60_000;
 const SAFE_MODEL = /^[\w.\-:]{1,80}$/;
 /** Claude Code takes these names for the newest model of each kind. */
-const CLAUDE_MODELS = ["opus", "sonnet", "haiku"];
+/** A model as the account's own program lists it. */
+export interface AccountModel {
+  name: string;
+  title?: string;
+  efforts?: Effort[];
+  isOlder?: true;
+}
 
-/** The models ChatGPT's own program listed for this account, newest first. Only names are read. */
-export function chatgptModels(home = process.env.CODEX_HOME || join(homedir(), ".codex")): string[] {
+const CLAUDE_MODELS: AccountModel[] = [{ name: "opus" }, { name: "sonnet" }, { name: "haiku" }];
+const CLAUDE_LIST_MS = 10_000;
+const CLAUDE_LIST_KEPT_MS = 6 * 60 * 60_000;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+/** Programs list levels Oriel doesn't know, such as ones that start more agents. Those are left out. */
+const effortsIn = (given: unknown[]): { efforts?: Effort[] } => {
+  const efforts = EFFORTS.filter((e) => given.includes(e));
+  return efforts.length ? { efforts } : {};
+};
+
+/** The models in Claude Code's answer to "initialize". "default" is one of the others. */
+export function claudeModelsIn(line: string): AccountModel[] | null {
+  let models: unknown;
   try {
-    const { models } = JSON.parse(readFileSync(join(home, "models_cache.json"), "utf8")) as { models?: { slug?: unknown; visibility?: unknown }[] };
-    return (models ?? []).filter((m) => m.visibility === "list" && typeof m.slug === "string" && SAFE_MODEL.test(m.slug)).map((m) => m.slug as string);
+    models = (JSON.parse(line) as Said).response?.response?.models;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(models)) return null;
+  return models.filter(isRecord).flatMap((m) => {
+    if (typeof m.value !== "string" || m.value === "default" || !SAFE_MODEL.test(m.value)) return [];
+    return [{ name: m.value, ...(typeof m.displayName === "string" ? { title: clip(m.displayName, 40) } : {}), ...effortsIn(Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels : []), ...(m.overflow === true ? { isOlder: true as const } : {}) }];
+  });
+}
+
+/** Asks Claude Code for its models. No model is called, so it uses none of the plan. */
+export function claudeModels(file: string): Promise<AccountModel[] | null> {
+  return new Promise((resolve) => {
+    const launch = resolveLaunch(file, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--strict-mcp-config", "--permission-mode", "plan"]);
+    const child = spawn(launch.command, launch.args, { cwd: tmpdir(), env: accountEnv(), stdio: ["pipe", "pipe", "ignore"], windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments });
+    const over = (found: AccountModel[] | null) => (clearTimeout(limit), child.kill(), resolve(found));
+    const limit = setTimeout(() => over(null), CLAUDE_LIST_MS);
+    child.on("error", () => over(null));
+    child.on("close", () => over(null));
+    child.stdin.on("error", () => undefined);
+    createInterface({ input: child.stdout }).on("line", (line) => {
+      const found = claudeModelsIn(line);
+      if (found) over(found);
+    });
+    child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`);
+  });
+}
+
+/** The models ChatGPT's own program listed for this account, newest first. Only names and levels are read. */
+export function chatgptModels(home = process.env.CODEX_HOME || join(homedir(), ".codex")): AccountModel[] {
+  try {
+    const { models } = JSON.parse(readFileSync(join(home, "models_cache.json"), "utf8")) as { models?: { slug?: unknown; visibility?: unknown; supported_reasoning_levels?: unknown }[] };
+    return (models ?? []).filter((m) => m.visibility === "list" && typeof m.slug === "string" && SAFE_MODEL.test(m.slug)).map((m) => ({
+      name: m.slug as string,
+      ...effortsIn(Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels.map((l: unknown) => (isRecord(l) ? l.effort : l)) : []),
+    }));
   } catch {
     return [];
   }
@@ -141,6 +194,8 @@ export interface AccountTurn {
   onSteer?: (steer: (text: string) => boolean) => void;
   /** Coding: with little thinking, the light models say a file is fixed without changing it. */
   isCode?: boolean;
+  /** How hard to think, when the owner chose that. */
+  effort?: Effort;
   cwd: string;
   /** read: look only. edit: change files here. auto: also run what the work needs. */
   may: "read" | "edit" | "auto";
@@ -163,12 +218,14 @@ const probe: Probe = (file, args) =>
 export class Accounts {
   private now = new Map<AccountId, { signedIn: boolean; as?: string }>();
   /** Read with each check, not each time the models are listed. */
-  private chatgpt: string[] = [];
+  private chatgpt: AccountModel[] = [];
+  private claude: AccountModel[] = [];
+  private claudeListedAt = 0;
   private checkedAt = 0;
   private checking: Promise<void> | null = null;
   private signingIn = new Map<AccountId, ChildProcess>();
 
-  constructor(private ask: Probe = probe, private find: (id: AccountId) => string | null = Accounts.locate, private listed: () => string[] = chatgptModels) {}
+  constructor(private ask: Probe = probe, private find: (id: AccountId) => string | null = Accounts.locate, private listed: () => AccountModel[] = chatgptModels, private listClaude: (file: string) => Promise<AccountModel[] | null> = claudeModels) {}
 
   static locate(id: AccountId): string | null {
     return findOnPath(KINDS[id].program, widePath()) ?? KINDS[id].alsoAt.find((file) => existsSync(file)) ?? null;
@@ -185,7 +242,7 @@ export class Accounts {
         const { said, isOk } = await this.ask(file, KINDS[id].status);
         this.now.set(id, KINDS[id].read(said, isOk));
       }),
-    ).then(() => {
+    ).then(() => this.readClaude()).then(() => {
       this.chatgpt = this.now.get("chatgpt")?.signedIn ? this.listed() : [];
       this.checkedAt = Date.now();
     }).finally(() => {
@@ -194,25 +251,35 @@ export class Accounts {
     return this.checking;
   }
 
+  private async readClaude(): Promise<void> {
+    const file = this.now.get("claude")?.signedIn ? this.find("claude") : null;
+    if (!file) return void ((this.claude = []), (this.claudeListedAt = 0));
+    if (Date.now() - this.claudeListedAt < CLAUDE_LIST_KEPT_MS) return;
+    const found = await this.listClaude(file).catch(() => null);
+    if (!found?.length) return;
+    this.claude = found;
+    this.claudeListedAt = Date.now();
+  }
+
   view(): AccountView[] {
     return ACCOUNT_IDS.map((id) => {
       const kind = KINDS[id];
       const now = this.now.get(id);
-      return { id, name: kind.name, installed: now !== undefined, signedIn: now?.signedIn === true, ...(now?.signedIn && now.as ? { as: now.as } : {}), signIn: [kind.program, ...kind.signIn].join(" "), get: kind.get, canStart: kind.canStart, models: this.names(id).length };
+      return { id, name: kind.name, installed: now !== undefined, signedIn: now?.signedIn === true, ...(now?.signedIn && now.as ? { as: now.as } : {}), signIn: [kind.program, ...kind.signIn].join(" "), get: kind.get, canStart: kind.canStart, models: this.modelsOf(id).length };
     });
   }
 
-  private names(id: AccountId): string[] {
+  private modelsOf(id: AccountId): AccountModel[] {
     if (!this.now.get(id)?.signedIn) return [];
-    if (id === "claude") return CLAUDE_MODELS;
-    if (id === "chatgpt") return this.chatgpt.length ? this.chatgpt : ["default"];
+    if (id === "claude") return this.claude.length ? this.claude : CLAUDE_MODELS;
+    if (id === "chatgpt") return this.chatgpt.length ? this.chatgpt : [{ name: "default" }];
     return [];
   }
 
   /** For the list of models. They answer in a chat the owner picks them for; nothing chooses one by itself, so a plan is never used up unasked. */
   models(): Model[] {
     if (Date.now() - this.checkedAt > STALE_MS) void this.check().catch(() => undefined);
-    return ACCOUNT_IDS.flatMap((id) => this.names(id).map((name) => ({ id: `${id}/${name}`, provider: ACCOUNT_PROVIDER, name: `${id}/${name}`, roles: [], skills: [], score: 0, scores: {}, online: true, routeLabel: `Your ${KINDS[id].name} account`, data: DEFAULT_DATA_LEVEL })));
+    return ACCOUNT_IDS.flatMap((id) => this.modelsOf(id).map(({ name, ...about }) => ({ id: `${id}/${name}`, provider: ACCOUNT_PROVIDER, name: `${id}/${name}`, roles: [], skills: [], score: 0, scores: {}, online: true, routeLabel: `Your ${KINDS[id].name} account`, data: DEFAULT_DATA_LEVEL, ...about })));
   }
 
   /** Starts the program's own sign-in, which opens the browser on this computer. */
@@ -247,7 +314,7 @@ export class Accounts {
     const [id, name] = model.name.split("/") as [AccountId, string];
     const file = this.find(id);
     if (!file) throw new Error(`${KINDS[id].name}'s program is not on this computer any more.`);
-    const launch = resolveLaunch(file, turnArgs(id, name, turn.may, turn.resume?.session));
+    const launch = resolveLaunch(file, turnArgs(id, name, turn.may, turn.resume?.session, turn.effort));
     return new Promise((resolve, reject) => {
       const child = spawn(launch.command, launch.args, { cwd: turn.cwd, env: accountEnv(), detached: process.platform !== "win32", windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments });
       let trouble = "";
@@ -439,7 +506,8 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
           turn.onSession?.(thread);
           // At low effort it gives up on the first failed command.
           const given = m.result?.reasoningEffort;
-          if ((turn.isCode || turn.may === "auto") && ["none", "minimal", "low", "medium"].includes(given)) effort = { effort: "high" };
+          if (turn.effort) effort = { effort: turn.effort };
+          else if ((turn.isCode || turn.may === "auto") && ["none", "minimal", "low", "medium"].includes(given)) effort = { effort: "high" };
           else if (["none", "minimal", "low"].includes(given)) effort = { effort: "medium" };
           send({ id: TURN, method: "turn/start", params: { threadId: thread, ...effort, input: input(turn.resume?.prompt ?? turn.prompt) } });
         } else if (m.id === TURN) {
@@ -492,10 +560,10 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
 }
 
 /** Settings a project brings along are left out, so a repository can't change what the program may do. */
-export function turnArgs(id: AccountId, model: string, may: AccountTurn["may"], session?: string): string[] {
+export function turnArgs(id: AccountId, model: string, may: AccountTurn["may"], session?: string, effort?: Effort): string[] {
   if (id === "claude") {
     const mode = { read: "plan", edit: "acceptEdits", auto: "auto" }[may];
-    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--setting-sources", "user", "--permission-prompt-tool", "stdio", "--permission-mode", mode, "--allowedTools", `${OWN_PREFIX}*`, "--model", model, ...(session ? ["--resume", session] : [])];
+    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--setting-sources", "user", "--permission-prompt-tool", "stdio", "--permission-mode", mode, "--allowedTools", `${OWN_PREFIX}*`, "--model", model, ...(effort ? ["--effort", effort] : []), ...(session ? ["--resume", session] : [])];
   }
   if (id === "chatgpt") return ["app-server"];
   throw new Error("That account has no models.");

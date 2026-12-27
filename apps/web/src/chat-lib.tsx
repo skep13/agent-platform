@@ -16,6 +16,8 @@ export interface Summary {
   canAct?: boolean;
   /** It works by itself. */
   auto?: boolean;
+  /** How hard the model was told to think. Missing: as it does by itself. */
+  effort?: string | null;
   status: "idle" | "running" | "waiting";
   updated: string;
   todos: { text: string; status: string }[];

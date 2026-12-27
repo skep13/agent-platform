@@ -1377,6 +1377,9 @@ models:
 - A `local-only` task or chat is the exception: it asks first, see
   [below](#asking-before-a-local-only-job-uses-the-cloud).
 - `GET /api/models` lists each model's `data` level (and `price`, below).
+- A model may have `title` (its maker's name for it), `efforts` (how hard it can be told to think: `low`, `medium`,
+  `high`, `xhigh`, `max`) and `isOlder`. `POST /api/chats/:id/effort` with `{ "effort": "high" }` sets it for a chat, and
+  `null` leaves it to the model. A level the model doesn't have is kept and not used.
 
 Chats take `data` the same way on `POST /api/chats`; the chat's summary has
 `data`, and `POST /api/chats/:id/model` answers 400 for a model the chat's

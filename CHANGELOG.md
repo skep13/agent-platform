@@ -3,6 +3,14 @@
 What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
 change between versions. Newest first.
 
+## Unreleased
+
+### Oriel
+
+- **Exact models, and how hard they think.** The model button lists every Claude version your account can use by its full name, with the older
+  ones folded away. **Thinking** sets how hard a Claude or ChatGPT model works on your chat, from Low to Maximum. More takes longer and uses more
+  of your plan. Automatic leaves it to the model, as before.
+
 ## 0.2.1 · 2026-12-27
 
 ### Oriel

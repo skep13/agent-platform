@@ -315,7 +315,9 @@ A chat stays in the folder it started in, so choosing another folder starts a ne
 ### How much can the model remember, and does it think?
 Also: context window tokens full percent thinking reasoning mode model menu
 
-Choose the model button under the message box. **Context** is how full the chat is, and how much Oriel gives that model at once. Older messages are summarised before it is full. **Thinking** says whether the model reasoned before its last few replies. You turn thinking on or off on the model's own server, not in Oriel.
+Choose the model button under the message box. **Context** is how full the chat is, and how much Oriel gives that model at once. Older messages are summarised before it is full. For a model of your own, **Thinking** says whether it reasoned before its last few replies, and you turn that on or off on its own server.
+
+With a Claude or ChatGPT model you can also set **Thinking**, from Low to Maximum. More helps with hard work, takes longer and uses more of your plan. **Automatic** leaves it to the model. Older versions of Claude are under **Older versions**.
 
 ### Where does Oriel keep my things?
 Also: privacy private data sent stored who can see telegram discord key secrets profile

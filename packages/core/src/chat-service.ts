@@ -12,7 +12,7 @@ import { parseArgs, runAgent, type AgentStep } from "./agent.js";
 import type { ProviderConfig } from "./config.js";
 import type { AgentMessage, ToolCall, TurnFn } from "./llm.js";
 import { profileFor, profileOf, type ModelProfile } from "./profiles.js";
-import type { Registry, Model } from "./registry.js";
+import { EFFORTS, type Effort, type Model, type Registry } from "./registry.js";
 import {
   applySandbox,
   commitSandbox,
@@ -85,6 +85,8 @@ export type ChatEvent =
   | { type: "done"; summary: string; stopReason: string; checks?: CheckReport }
   | { type: "error"; message: string }
   | { type: "mode"; mode: Mode; auto?: true }
+  /** null: as hard as the model does by itself. */
+  | { type: "effort"; effort: Effort | null }
   | { type: "model"; model: string }
   | { type: "handoff"; task: string; request: string }
   | { type: "preview"; preview: Preview }
@@ -142,6 +144,8 @@ export interface ChatSummary {
   /** May leave Read only. Only for a chat that is open. */
   canAct?: boolean;
   auto?: true;
+  /** How hard the owner wants it to think. Missing: as the model does by itself. */
+  effort?: Effort;
   status: ChatStatus;
   updated: string;
   created: string;
@@ -249,6 +253,7 @@ interface Live {
   /** Only the owner turns this on, and only their own turns use it. */
   auto?: true;
   hasCopy?: true;
+  effort?: Effort;
   accountSession?: AccountSession;
   /** Passes a message on to a Claude or ChatGPT session that is working. */
   steer?: (text: string) => boolean;
@@ -481,6 +486,7 @@ export class ChatService {
       mode: l.mode,
       canAct: this.mayAct(l),
       ...(l.auto ? { auto: true as const } : {}),
+      ...(l.effort ? { effort: l.effort } : {}),
       status: l.status,
       updated: l.updated ?? l.created,
       created: l.created,
@@ -494,7 +500,7 @@ export class ChatService {
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), ...(s.effort ? { effort: s.effort } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -509,6 +515,7 @@ export class ChatService {
     l.updated = saved.updated;
     l.mode = saved.branch === "" ? "plan" : saved.mode;
     if (saved.auto === true && l.mode === "build") l.auto = true;
+    l.effort = EFFORTS.find((e) => e === saved.effort);
     l.accountSession = saved.accountSession;
     l.history = saved.history;
     l.earlier = Array.isArray(saved.earlier) ? saved.earlier : [];
@@ -825,6 +832,8 @@ export class ChatService {
           },
         })),
         isCode: this.kindOf(l) === "code",
+        // Kept when the model changes, and used only where it can be.
+        ...(l.effort && model.efforts?.includes(l.effort) ? { effort: l.effort } : {}),
         cwd: root,
         may,
         signal,
@@ -1201,6 +1210,15 @@ export class ChatService {
     this.persist(l);
   }
 
+  async setEffort(id: string, effort: Effort | null): Promise<void> {
+    const l = await this.open(id);
+    this.idle(l);
+    if (effort) l.effort = effort;
+    else delete l.effort;
+    this.emit(l, { type: "effort", effort });
+    this.persist(l);
+  }
+
   async setModel(id: string, given: string): Promise<void> {
     const l = await this.open(id);
     this.idle(l);
@@ -1276,6 +1294,7 @@ export class ChatService {
       model: l.model?.name,
       mode: l.mode,
       ...(l.auto ? { auto: true as const } : {}),
+      ...(l.effort ? { effort: l.effort } : {}),
       ...(l.accountSession ? { accountSession: l.accountSession } : {}),
       history,
       ...(l.earlier.length ? { earlier: l.earlier } : {}),

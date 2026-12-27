@@ -118,6 +118,7 @@ export function Chat() {
   const [palette, setPalette] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
   const [newModel, setNewModel] = useState("");
+  const [newEffort, setNewEffort] = useState<string | null>(null);
   /** Where the next chat works: "" is the shared folder, otherwise a folder's path. Remembered in this browser. */
   const [place, setPlace] = useState(() => localStorage.getItem("place") ?? "");
   const [repos, setRepos] = useState<{ name: string; path: string }[]>([]);
@@ -308,6 +309,7 @@ export function Chat() {
       } else if (e.type === "status") patchOpen({ status: e.status });
       else if (e.type === "mode") patchOpen({ mode: e.mode, auto: e.auto === true });
       else if (e.type === "model") patchOpen({ model: e.model });
+      else if (e.type === "effort") patchOpen({ effort: e.effort });
     });
   };
 
@@ -323,6 +325,7 @@ export function Chat() {
     const newWay = ways[side];
     const made = await call<Summary>("/api/chats", { ...(repo ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
     let refused = "";
+    if (newModel && newEffort) await call(`/api/chats/${made.id}/effort`, { effort: newEffort });
     if (made.canAct && newWay !== wayOf(made))
       await call(`/api/chats/${made.id}/mode`, { mode: newWay }).catch(async (e) => {
         // Only the owner may use Auto. Allow asks more, so it is safe to go on with. Read only is never skipped.
@@ -395,6 +398,7 @@ export function Chat() {
     if (open) void act("mode", { mode: way });
   };
 
+  const setEffort = (effort: string | null) => (open ? act("effort", { effort }) : setNewEffort(effort));
   const setModel = (id: string) => (open ? act("model", { model: id }) : setNewModel(id));
 
   const remove = async (c: Summary) => {
@@ -778,7 +782,7 @@ export function Chat() {
                   <input type="file" aria-label="Add files" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
                 </label>
                 {side === "code" && <PlaceMenu place={at} repos={repos} folders={folders} canOpen={canOpen} disabled={busy || needsSetup} pick={workIn} browse={browse} />}
-                <ModelMenu models={online} current={current} pct={open?.contextPct} automatic={!open} disabled={busy} pick={(id) => void setModel(id)} manage={() => setPanel("models")} />
+                <ModelMenu models={online} current={current} pct={open?.contextPct} automatic={!open} disabled={busy} effort={(open ? open.effort : newEffort) ?? null} setEffort={(e) => void setEffort(e)} pick={(id) => void setModel(id)} manage={() => setPanel("models")} />
                 {(open ? open.canAct : !needsProject) && <ModeMenu way={open ? wayOf(open) : ways[side]} disabled={busy} pick={setWay} />}
                 <span className="spacer" />
                 {busy && text.trim() && (
