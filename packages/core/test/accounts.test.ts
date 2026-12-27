@@ -46,9 +46,6 @@ describe("a turn by an account", () => {
   it("may do no more than the chat's mode allows", () => {
     expect(turnArgs("claude", "opus", "read").join(" ")).toContain("--permission-mode plan");
     expect(turnArgs("claude", "opus", "edit").join(" ")).toContain("--permission-mode acceptEdits");
-    expect(turnArgs("chatgpt", "gpt-a", "read").join(" ")).toContain("--sandbox read-only");
-    expect(turnArgs("chatgpt", "gpt-a", "edit").join(" ")).toContain("-a never exec --sandbox workspace-write");
-    expect(turnArgs("chatgpt", "gpt-a", "auto").join(" ")).toContain("exec --approve-for-me");
     for (const may of ["read", "edit", "auto"] as const) expect([...turnArgs("claude", "opus", may), ...turnArgs("chatgpt", "x", may)].join(" ")).not.toMatch(/dangerously|bypass/);
   });
 
@@ -62,7 +59,7 @@ describe("a turn by an account", () => {
     writeFileSync(join(dir, "a.txt"), "a\n");
     for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "start"]]) execFileSync("git", args, { cwd: dir });
     const program = join(temp("bin"), "claude");
-    writeFileSync(program, '#!/bin/sh\ncat > /dev/null\necho changed > a.txt\necho "I changed it."\n');
+    writeFileSync(program, `#!/bin/sh\nread -r line\necho changed > a.txt\necho '{"type":"result","is_error":false,"result":"I changed it."}'\n`);
     chmodSync(program, 0o755);
     const accounts = new Accounts(async () => ({ said: SAID.claude, isOk: true }), (id) => (id === "claude" ? program : null));
     await accounts.check();
@@ -77,5 +74,76 @@ describe("a turn by an account", () => {
     await expect(chats.ask(id, "Again", "drew")).rejects.toThrow("Only the owner");
     (chats as unknown as { markTokenTouched(l: unknown): void }).markTokenTouched(await (chats as unknown as { open(id: string): Promise<unknown> }).open(id));
     await expect(chats.ask(id, "And now?")).rejects.toThrow("nobody else has written in");
+  });
+
+  /** A stand-in for the real program: says each line, after it has heard one when the line before was a question. */
+  function speaks(id: AccountId, script: string): Accounts {
+    const program = join(temp("speaks"), "program");
+    writeFileSync(program, `#!${process.execPath}\nconst out = (m) => console.log(JSON.stringify(m)); const heard = [];\nrequire("readline").createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); heard.push(m); (${script})(m, out, heard); });\n`);
+    chmodSync(program, 0o755);
+    return new Accounts(async () => ({ said: SAID[id], isOk: true }), (known) => (known === id ? program : null), () => ["gpt-a"]);
+  }
+
+  const CLAUDE = `(m, out) => {
+    if (m.type === "user") {
+      out({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
+      out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Let me " } } });
+      out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "push." } } });
+      out({ type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "Bash", input: { command: "git push" } }] } });
+      out({ type: "control_request", request_id: "r", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "git push" }, description: "Push it" } });
+    } else {
+      const yes = m.response.response.behavior === "allow";
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: yes ? "pushed" : "no", is_error: !yes }] } });
+      out({ type: "result", is_error: false, result: yes ? "Pushed." : "Not pushed." });
+    }
+  }`;
+  const CHATGPT = `(m, out, heard) => {
+    if (m.method === "initialize") out({ id: m.id, result: {} });
+    if (m.method === "thread/start") out({ id: m.id, result: { thread: { id: "th" } } });
+    if (m.method === "turn/start") {
+      out({ method: "item/agentMessage/delta", params: { itemId: "a", delta: "Let me " } });
+      out({ method: "item/agentMessage/delta", params: { itemId: "a", delta: "push." } });
+      out({ id: 90, method: "item/commandExecution/requestApproval", params: { command: "git push", reason: "Push it" } });
+    }
+    if (m.id === 90) {
+      const yes = m.result.decision === "accept";
+      const limits = heard.find((h) => h.method === "thread/start").params;
+      out({ method: "item/completed", params: { item: { type: "commandExecution", command: "git push", status: yes ? "completed" : "declined", exitCode: yes ? 0 : null, aggregatedOutput: yes ? "pushed" : "no" } } });
+      out({ method: "item/completed", params: { item: { type: "agentMessage", text: (yes ? "Pushed." : "Not pushed.") + " " + limits.sandbox + " " + limits.approvalPolicy + " " + limits.approvalsReviewer } } });
+      out({ method: "turn/completed", params: { turn: { status: "completed" } } });
+    }
+  }`;
+
+  it.skipIf(process.platform === "win32").each([["claude", CLAUDE, ""], ["chatgpt", CHATGPT, " workspace-write on-request user"]] as const)("%s writes live, and a command waits for the owner's answer", async (id, script, limits) => {
+    const accounts = speaks(id, script);
+    await accounts.check();
+    const run = async (yes: boolean | undefined, may: "read" | "edit") => {
+      const pieces: string[] = [];
+      const steps: unknown[] = [];
+      const asked: unknown[] = [];
+      const answer = await accounts.run(accounts.models()[0]!, { prompt: "Push", cwd: temp("cwd"), may, signal: new AbortController().signal, onText: (t) => pieces.push(t), onStep: (s) => steps.push(s), ...(yes === undefined ? {} : { approve: async (r) => (asked.push(r), yes) }) });
+      return { pieces, steps, asked, answer };
+    };
+    const allowed = await run(true, "edit");
+    expect(allowed.pieces).toEqual(["Let me ", "push."]);
+    expect(allowed.asked).toEqual([{ command: "git push", reason: expect.stringContaining("Push it") }]);
+    expect(allowed.steps).toEqual([{ call: "git push", ok: true, output: "pushed" }]);
+    expect(allowed.answer).toBe(`Pushed.${limits}`);
+    expect((await run(false, "edit")).steps).toEqual([{ call: "git push", ok: false, output: "no" }]);
+    expect((await run(undefined, "edit")).answer).toMatch(/^Not pushed/);
+    // Read only never asks and never allows.
+    expect(await run(true, "read")).toMatchObject({ asked: [], answer: expect.stringMatching(/^Not pushed/) });
+  });
+
+  it.skipIf(process.platform === "win32")("says so when the program stops early, and stops with the chat", async () => {
+    const turn = { prompt: "x", cwd: temp("cwd"), may: "edit" as const, signal: new AbortController().signal, onText: () => undefined };
+    const broken = speaks("claude", `() => { console.error("limit reached"); process.exit(1); }`);
+    await broken.check();
+    await expect(broken.run(broken.models()[0]!, turn)).rejects.toThrow("limit reached");
+    const slow = speaks("claude", "() => setInterval(() => undefined, 1000)");
+    await slow.check();
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 200);
+    await expect(slow.run(slow.models()[0]!, { ...turn, signal: stop.signal })).rejects.toThrow("Stopped.");
   });
 });

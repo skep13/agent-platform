@@ -697,11 +697,25 @@ export class ChatService {
     l.takingNotes = false;
     const view = this.guard.viewFor(this.levelOf(l));
     const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
-    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${l.mode === "plan" ? "You can look but not change anything." : l.auto ? AUTO_NOTE.trim() : "You can change files here. Commands that need the owner's yes are refused: say what is left for them to run."}`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view)].filter(Boolean).join("\n\n");
+    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${l.mode === "plan" ? "You can look but not change anything." : l.auto ? AUTO_NOTE.trim() : "You can change files here. The owner is asked about commands that need their yes."}${l.mode === "plan" ? "" : " If you have a sandbox, a command that needs the network, such as git push, gh or ssh, has to run outside it: ask for that."}`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view)].filter(Boolean).join("\n\n");
     const user = { role: "user" as const, content: expanded };
+    // Whole words only, so a stored secret can't slip through in two halves.
+    let held = "";
+    const say = (more: string, isEnd = false) => {
+      held += more;
+      const upTo = isEnd ? held.length : held.search(/\s\S*$/) + 1;
+      if (upTo > 0) this.emit(l, { type: "text", delta: this.hide(held.slice(0, upTo)) });
+      held = held.slice(upTo);
+    };
     try {
       this.guard.check(model, job);
-      const answer = this.hide(await this.deps.accounts!.run(model, { prompt: accountPrompt(this.hide(system), l.history, expanded), cwd: this.rootOf(l), may: l.mode === "plan" ? "read" : l.auto ? "auto" : "edit", signal, onText: (delta) => this.emit(l, { type: "text", delta: this.hide(delta) }) }));
+      const answer = this.hide(await this.deps.accounts!.run(model, { prompt: accountPrompt(this.hide(system), l.history, expanded), cwd: this.rootOf(l), may: l.mode === "plan" ? "read" : l.auto ? "auto" : "edit", signal,
+        onText: (delta) => say(delta),
+        onStep: (s) => (say("", true), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
+        // Asked every time: these are whole shell lines, so "always" would allow more than was seen.
+        approve: (req) => this.askOwner(l, { ...req, tier: "publish" }),
+      }));
+      say("", true);
       this.guard.record(model, job, undefined);
       l.history.push(user, { role: "assistant", content: answer });
       if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label))) await this.announceChanges(l);

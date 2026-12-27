@@ -847,7 +847,7 @@ export function Chat() {
               <p className="dim">No changes in this chat. Your project is only touched when you apply.</p>
             ))}
           {panel === "accounts" && <AccountsPanel here={canOpen} changed={() => void refresh().catch(fail)} fail={fail} />}
-          {panel === "models" && <ModelsPanel models={online} current={current} busy={busy} pick={(id) => void setModel(id)} changed={() => void refresh().catch(fail)} fail={fail} />}
+          {panel === "models" && <ModelsPanel models={online} current={current} busy={busy} pick={(id) => void setModel(id)} accounts={() => setPanel("accounts")} changed={() => void refresh().catch(fail)} fail={fail} />}
         </aside>
       )}
 

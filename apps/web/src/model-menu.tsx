@@ -1,5 +1,6 @@
 import type { Model } from "./api";
 import { ChipMenu, Choice } from "./chip-menu";
+import { ModelGroups, shortName } from "./model-groups";
 import { Icon } from "./tool-look";
 
 export const tokens = (n: number): string => (n < 1000 ? String(n) : `${Math.round(n / 1000)}K`);
@@ -25,7 +26,7 @@ export function ModelMenu({ models, current, pct, automatic, disabled, pick, man
   const now = models.find((m) => m.id === current);
   const size = now?.contextTokens ? tokens(now.contextTokens) : undefined;
   return (
-    <ChipMenu name={`Model: ${current || "automatic"}`} label={<><Icon name="brain" size={14} /><span>{current || "Automatic"}</span>{pct !== undefined && <small>{pct}%</small>}</>}>
+    <ChipMenu name={`Model: ${current || "automatic"}`} label={<><Icon name="brain" size={14} /><span>{current ? shortName(current) : "Automatic"}</span>{pct !== undefined && <small>{pct}%</small>}</>}>
       {(close) => {
         const choose = (id: string) => (close(), id !== current && pick(id));
         return (
@@ -43,12 +44,8 @@ export function ModelMenu({ models, current, pct, automatic, disabled, pick, man
                 </div>
               </dl>
             )}
-            <div className="choices">
-              {automatic && <Choice on={!current} title="Automatic" choose={() => choose("")} />}
-              {models.map((m) => (
-                <Choice key={m.id} on={m.id === current} title={m.id} hint={m.contextTokens ? tokens(m.contextTokens) : undefined} choose={() => (disabled ? close() : choose(m.id))} />
-              ))}
-            </div>
+            {automatic && <div className="choices"><Choice on={!current} title="Automatic" choose={() => choose("")} /></div>}
+            <ModelGroups models={models} current={current} hint={(m) => (m.contextTokens ? tokens(m.contextTokens) : undefined)} pick={(id) => (disabled ? close() : choose(id))} />
             <div className="choices"><Choice title="Manage models" choose={() => (close(), manage())} /></div>
           </>
         );

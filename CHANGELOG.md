@@ -15,7 +15,8 @@ change between versions. Newest first.
   long as it takes: the model checks each command that reaches outside the copy against what you asked for, and some things that can't be
   undone still wait for you.
 - **Your Claude and ChatGPT accounts.** **Settings**, **Accounts** shows whether you are signed in, and changes by itself when you are. Their models
-  are then in the model list, in Chat and Code. You sign in with their own programs, and your plan's limits count.
+  are then in the model list, in Chat and Code, and answer live. You sign in with their own programs, and your plan's limits count.
+- **Models in groups.** ChatGPT, Claude and Local each open into their models.
 - **Pull requests and other machines.** In Code, Oriel can push, open and merge pull requests, and use SSH, with the sign-ins and keys of the
   account it runs as.
 - **Chat is lighter.** Its instructions are about half as long and no longer about programming, so an ordinary question gets an answer and not

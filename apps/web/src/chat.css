@@ -134,6 +134,10 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .choice span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .choice small { color: var(--dim); }
 .choice i { flex: none; width: 14px; font-style: normal; color: var(--accent); }
+.choice b { flex: 1; font-weight: 500; }
+.group i { text-align: center; color: var(--dim); }
+.group[aria-expanded="true"] i { transform: rotate(90deg); }
+.group-models { margin-left: 10px; border-left: 1px solid var(--line); padding-left: 4px; }
 .model-facts { margin: 0; padding: 6px 10px; display: grid; gap: 8px; font-size: 0.8125rem; }
 .model-facts div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
 .model-facts dt { color: var(--dim); }

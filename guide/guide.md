@@ -207,12 +207,13 @@ Oriel checks that it works before it keeps it, and says what is wrong if it does
 ### Can I use my Claude or ChatGPT account?
 Also: sign in login subscription plan plus pro free connected accounts codex github
 
-Yes. Open **Settings**, then **Accounts**. It shows whether Claude, ChatGPT and GitHub are signed in on the computer Oriel runs on, and changes by itself when you sign in. Then their models are in the model list, for Chat and Code.
+Yes. Open **Settings**, then **Accounts**. It shows whether Claude, ChatGPT and GitHub are signed in on the computer Oriel runs on, and changes by itself when you sign in. Then their models are in the model list, for Chat and Code. The list has a group each for ChatGPT, Claude and your own servers; choose one to open it.
 
 - You sign in with each company's own program, which has to be installed: Claude Code, Codex (it comes with the ChatGPT app on a Mac) or GitHub's `gh`. Oriel never reads or copies the sign-in.
 - What you ask goes to that company and counts toward your plan's limits. Which models you get, and whether a free plan is enough, is up to them.
 - Oriel never picks these models by itself. You choose one for a chat.
-- They use their own tools, not Oriel's. In **Allow** they can edit, but a command that needs a yes is refused. In **Auto** their own safety check decides. ChatGPT works without a network connection there, so it can't push or reach another machine.
+- They answer live and use their own tools, not Oriel's. In **Allow** you are asked before a command that needs your yes. In **Auto** their own safety check decides. ChatGPT works in a sandbox without a network, and has to ask before it can push or reach another machine.
+- Oriel uses OpenAI's sign-in, not the ChatGPT website, so chats from the website don't show up here.
 
 ### Oriel says no model is online
 Also: offline model missing provider config ollama error cannot find
