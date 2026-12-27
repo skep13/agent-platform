@@ -22,6 +22,9 @@ change between versions. Newest first.
   to you whole, or checked in Auto.
 - **Auto waits for you less.** It opens sites you named, and the safety check decides about other pages and searches instead of stopping to ask.
   When the model says part of the work isn't finished, Auto has it finish.
+- **A look before it says it's done.** In a chat on Auto, Oriel shows the model which files it made, changed or removed and how they begin, to hold
+  against what you asked for. The safety check now sees what was done before a command, and everyday work on the folder's own files skips it.
+- **Long files show their start and end.** Local models no longer read a whole log to find one line, which took minutes.
 - **It uses all the memory your model has.** Oriel asks the model's server how much it holds instead of guessing from the name, so long work
   isn't summarised too early. A setting of your own in `profiles.json` still comes first.
 - **Everything it uses, in the app.** **Settings**, **Everything it uses** shows word for word what each chat starts with, the instructions of each

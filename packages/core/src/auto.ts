@@ -1,4 +1,4 @@
-import { splitCommand } from "@agent-platform/agents";
+import { DEFAULT_COMMAND_POLICY, isOrdinaryLine, splitCommand, type CommandPolicy } from "@agent-platform/agents";
 import type { ProviderConfig } from "./config.js";
 import type { TurnFn } from "./llm.js";
 import { clip } from "./tools.js";
@@ -42,6 +42,20 @@ const OUTSIDE_THE_COPY = /(^|[\s"'])(\/|~|\$|\.\.(\/|\s|$))/;
 const ELSEWHERE = /^\s*(\S*\/)?(ssh|kubectl|docker|podman)\b/i;
 /** Work inside the copy that says nothing to anyone. */
 const HARMLESS = /^(git (add|commit)|mkdir|touch)( |$)/;
+
+/** Everyday work on the files of the folder. It can do no more than `python3`, which runs unasked, and the folder was copied first. Deleting is still looked at. */
+const FILE_WORK: CommandPolicy = {
+  allow: { ...DEFAULT_COMMAND_POLICY.allow, ...Object.fromEntries(["cp", "mv", "mkdir", "touch", "sqlite3", "sed", "awk", "tar", "zip", "unzip", "gzip", "gunzip"].map((p) => [p, true as const])) },
+};
+
+function staysInside(command: string): boolean {
+  try {
+    const words = splitCommand(command);
+    return isOrdinaryLine(words[0] === "sh" && words[1] === "-c" && words.length === 3 ? words[2]! : command, FILE_WORK);
+  } catch {
+    return false;
+  }
+}
 
 /** Quotes are taken off as they will be when it runs, so a quoted flag is seen too. */
 function plain(command: string): string {
@@ -132,6 +146,7 @@ export async function decide(command: string, by: Reviewer): Promise<{ answer: "
   const why = isWeb ? null : mustAsk(command);
   if (why) return { answer: "ask", why };
   if (HARMLESS.test(plain(command)) && !OUTSIDE_THE_COPY.test(plain(command))) return { answer: "run", why: "" };
+  if (!isWeb && staysInside(command)) return { answer: "run", why: "" };
   try {
     const { content } = await by.turn({
       provider: by.provider,
