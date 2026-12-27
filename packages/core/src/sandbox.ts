@@ -148,14 +148,15 @@ function assertReachable(repo: string): void {
 }
 
 /** Makes the worktree for a job. The repository must be a git repository with at least one commit. */
-export async function createSandbox(repo: string, taskId: string, sandboxesDir: string, signal?: AbortSignal): Promise<Sandbox> {
+export async function createSandbox(repo: string, taskId: string, sandboxesDir: string, signal?: AbortSignal, from?: string): Promise<Sandbox> {
   assertReachable(repo);
   assertGitTrusted(repo);
   const top = resolve((await git(repo, ["rev-parse", "--show-toplevel"], signal).catch((e: unknown) => {
     if (e instanceof GitDidNotAnswer) throw new Error(`Git could not look at the workspace "${repo}": ${e.message}`);
     throw new Error(`The workspace "${repo}" is not a git repository.`);
   })).trim());
-  const base = (await git(top, ["rev-parse", "--verify", "HEAD"], signal).catch(() => {
+  if (from !== undefined && !COMMIT_SHA.test(from)) throw new Error("That is not a commit.");
+  const base = from ?? (await git(top, ["rev-parse", "--verify", "HEAD"], signal).catch(() => {
     throw new Error(`The workspace "${repo}" has no commits yet, so a job has nothing to start from.`);
   })).trim();
   mkdirSync(sandboxesDir, { recursive: true });
@@ -342,6 +343,42 @@ export function treeOf(sandbox: Sandbox): Promise<string> {
     await refuseRepositoriesAnnexDidNotMake(sandbox);
     await inSandbox(sandbox, STAGE_CHANGES);
     return (await inSandbox(sandbox, ["write-tree"])).trim();
+  });
+}
+
+/** A commit of the worktree as it is now, without moving its branch. Its own HEAD when nothing has changed. */
+export async function snapshotOf(sandbox: Sandbox, alsoFrom?: string): Promise<string> {
+  const tree = await treeOf(sandbox);
+  const head = await headSha(sandbox);
+  if (alsoFrom === undefined && tree === (await inSandbox(sandbox, ["rev-parse", "HEAD^{tree}"])).trim()) return head;
+  return (await inSandbox(sandbox, [...ANNEX_COMMITTER, "commit-tree", tree, "-p", head, ...(alsoFrom === undefined || alsoFrom === head ? [] : ["-p", alsoFrom]), "-m", "Annex: work so far"])).trim();
+}
+
+/**
+ * Brings what another copy did since `since` into this one, on top of what is there, uncommitted. All or nothing:
+ * with a conflict nothing here changes. Gives the files that changed.
+ */
+export async function takeWork(into: Sandbox, from: Sandbox, since: string): Promise<string[]> {
+  if (!COMMIT_SHA.test(since)) throw new Error("That is not a commit.");
+  // With `since` as a second parent, git takes only what the other copy did after it.
+  const mine = await snapshotOf(into, since);
+  const merged = await takeTurnIn(into.repo, async () => {
+    const own = mkdtempSync(join(tmpdir(), "annex-take-"));
+    const scratch = join(own, "work");
+    try {
+      await git(into.repo, ["worktree", "add", "--quiet", "--detach", scratch, mine], undefined, undefined, [own]);
+      await mergeIn(scratch, from.branch, "Annex: take work");
+      return (await git(scratch, ["rev-parse", "HEAD"])).trim();
+    } finally {
+      await git(into.repo, ["worktree", "remove", "--force", scratch], undefined, undefined, [own]).catch(() => undefined);
+      rmSync(own, { recursive: true, force: true });
+    }
+  });
+  return holdGitIn(into.path, async () => {
+    const files = (await inSandbox(into, ["diff", ...NO_DIFF_PROGRAMS, "--name-status", mine, merged, "--"])).split("\n").map((l) => l.trim().replace(/\s+/, " ")).filter(Boolean);
+    // Refuses, and changes nothing, when a file here was changed since the look at it above.
+    if (files.length) await inSandbox(into, ["read-tree", "-m", "-u", mine, merged]);
+    return files;
   });
 }
 

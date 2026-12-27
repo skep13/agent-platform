@@ -1,7 +1,7 @@
 import type { ImageInput, LevelledNotes, ProviderConfig } from "@agent-platform/registry";
 import { DEFAULT_COMMAND_POLICY, type ApproveFn, type CommandPolicy } from "./commands.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
-import { CheckWatch, dropOldOutput, finishNudge, isContextOverflow, projectChecks, RepeatWatch, repeatNote, REPEATS_BEFORE_A_NOTE, REPEATS_BEFORE_STOPPING, resultLimit, retryWait, RETRY_WAITS_MS, type CheckReport } from "./harness.js";
+import { CheckWatch, dropOldOutput, finishNudge, isContextOverflow, NEVER_STARTED, neverStarted, projectChecks, RepeatWatch, repeatNote, REPEATS_BEFORE_A_NOTE, REPEATS_BEFORE_STOPPING, resultLimit, retryWait, RETRY_WAITS_MS, type CheckReport } from "./harness.js";
 import { HIDDEN_SECRET, mentionsHiddenSecret } from "./mask.js";
 import { clip, describeCall, headTail, normalizeArgs, type Tool, type ToolResult } from "./tools.js";
 import { ToolsUnsupportedError, type AgentMessage, type Turn, type TurnFn } from "./turns.js";
@@ -321,7 +321,8 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
     }
     result = { ...result, output: hide(result.output) };
     steps++;
-    if (result.ran !== false) checks.note(name, args, result.ok);
+    if (result.ran !== false) checks.note(name, args, result.ok, result.output);
+    if (name === "run_command" && !result.ok && neverStarted(String(args.command ?? ""), result.output)) result = { ...result, output: result.output + NEVER_STARTED };
     opts.onStep?.({ call: hide(describeCall(name, args)), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT), tool: name, args });
     if (result.ok && CHANGES_FILES.has(name)) repeats.reset();
     const repeated = repeats.note(name, args, result.output);

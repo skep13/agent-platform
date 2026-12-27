@@ -1,7 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Effort } from "@agent-platform/registry";
 import type { AgentMessage } from "./llm.js";
 import { replaceFile } from "./replace-file.js";
+import type { WatchedPull } from "./pull-watch.js";
+import type { SideChat, SideOf } from "./side-chats.js";
+import type { TurnFacts } from "./turn-facts.js";
 import type { TodoItem } from "./tools-extra.js";
 import type { DataLevel, ProviderRule } from "./data-policy.js";
 import type { OwnerTurn } from "./handoff.js";
@@ -33,12 +37,21 @@ export interface SavedSession {
   mode: "plan" | "build";
   /** It works by itself: the safety check in auto.ts answers for the owner. */
   auto?: true;
+  /** How hard the owner wants the model to think. */
+  effort?: Effort;
   /** The Claude or ChatGPT session this chat goes on in, and how much of the history it has seen. */
   accountSession?: AccountSession;
   history: AgentMessage[];
   /** What was said before the part that is now a summary, for the owner to read and the agent to search. Never sent to the model by itself. */
   earlier?: AgentMessage[];
   todos: TodoItem[];
+  /** What the last turn came to. */
+  last?: TurnFacts;
+  /** The chat that started this one, and the ones this one started. */
+  side?: SideOf;
+  sides?: SideChat[];
+  /** The pull request it opened or follows. */
+  pull?: WatchedPull;
   title: string;
   created: string;
   updated: string;

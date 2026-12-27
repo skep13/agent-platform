@@ -14,7 +14,7 @@ import { mountPairing } from "./pairing-routes.js";
 import type { PairingCodes } from "./pairing.js";
 import { DEVICE_COOKIE, removableName, SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import { addAllowedHost, AllowedHostError, HOST_NAME, SKILLS, type Config, type Skill } from "./config.js";
-import type { Model, Registry } from "./registry.js";
+import { EFFORTS, type Model, type Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
 import { DiscordError } from "./discord.js";
@@ -1132,6 +1132,18 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const b = await bodyOf(c);
       if (typeof b.model !== "string" || !b.model) return c.json({ error: "model is required" }, 400);
       return chatCall(c, () => chats.setModel(id(c), b.model as string));
+    });
+    app.post("/api/chats/:id/effort", limitBody, async (c) => {
+      const { effort } = await bodyOf(c);
+      const known = EFFORTS.find((e) => e === effort);
+      if (effort !== null && !known) return c.json({ error: `effort must be ${EFFORTS.map((e) => `"${e}"`).join(", ")} or null` }, 400);
+      return chatCall(c, () => chats.setEffort(id(c), known ?? null));
+    });
+    app.post("/api/chats/:id/pull", limitBody, async (c) => {
+      if (!heldByOwner(c)) return ownerTokenOnly(c, "have a chat follow a pull request");
+      const { url, fixes } = await bodyOf(c);
+      if (url !== undefined && url !== null && (typeof url !== "string" || url.length > 300)) return c.json({ error: "url must be a pull request's link" }, 400);
+      return chatCall(c, () => chats.setPullWatch(id(c), { ...(url === undefined ? {} : { url }), fixes: fixes === true }));
     });
     app.get("/api/chats/:id/diff", (c) => chatCall(c, () => chats.diff(id(c))));
     app.post("/api/chats/:id/undo", (c) => chatCall(c, () => chats.undo(id(c))));

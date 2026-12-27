@@ -23,4 +23,12 @@ describe("the groups of models", () => {
     expect(draw(["claude/opus", "claude/haiku", "lab/qwen4"])).not.toContain("Haiku");
     expect(draw(["claude/opus", "claude/haiku"])).toContain("Haiku");
   });
+
+  it("names exact versions, and folds older ones away unless one is chosen", () => {
+    const models = [{ id: "claude/claude-opus-4", title: "Opus 4", isOlder: true }, { id: "claude/opus", title: "Opus 5" }];
+    const draw = (current: string) => renderToStaticMarkup(createElement(ModelGroups, { models, current, hint: () => undefined, pick: () => undefined }));
+    expect(draw("claude/opus")).toMatch(/Opus 5.*Older versions/);
+    expect(draw("claude/opus")).not.toContain("Opus 4");
+    expect(draw("claude/claude-opus-4")).toMatch(/Opus 5.*Opus 4/);
+  });
 });

@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { accountPrompt, Accounts, chatgptModels, KINDS, turnArgs, type AccountId } from "../src/accounts.js";
+import { accountPrompt, Accounts, chatgptModels, claudeModelsIn, KINDS, turnArgs, type AccountId } from "../src/accounts.js";
 import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
 import { Registry } from "../src/registry.js";
@@ -23,7 +23,9 @@ describe("whether an account is signed in", () => {
 
   it("shows up after signing in, with the account's models", async () => {
     let signedIn = false;
-    const accounts = new Accounts(async (file) => ({ said: signedIn ? SAID[file as AccountId] : "Not logged in", isOk: signedIn }), (id) => id, () => ["gpt-a", "gpt-b"]);
+    let listed = 0;
+    let claude: { name: string; title?: string }[] | null = null;
+    const accounts = new Accounts(async (file) => ({ said: signedIn ? SAID[file as AccountId] : "Not logged in", isOk: signedIn }), (id) => id, () => [{ name: "gpt-a", efforts: ["low"] }, { name: "gpt-b" }], async () => (listed++, claude));
     await accounts.check();
     expect(accounts.view().every((a) => a.installed && !a.signedIn)).toBe(true);
     expect(accounts.models()).toEqual([]);
@@ -32,17 +34,48 @@ describe("whether an account is signed in", () => {
     await accounts.check();
     expect(accounts.view().map((a) => [a.id, a.signedIn, a.models])).toEqual([["claude", true, 3], ["chatgpt", true, 2], ["github", true, 0]]);
     expect(accounts.models().map((m) => m.id)).toEqual(["claude/opus", "claude/sonnet", "claude/haiku", "chatgpt/gpt-a", "chatgpt/gpt-b"]);
+    expect(accounts.models().find((m) => m.id === "chatgpt/gpt-a")).toMatchObject({ efforts: ["low"], online: true });
+    claude = [{ name: "opus", title: "Opus 5" }, { name: "claude-opus-4" }];
+    const again = () => (((accounts as unknown as { checkedAt: number }).checkedAt = 1), accounts.check());
+    await again();
+    expect(accounts.models().slice(0, 2)).toMatchObject([{ id: "claude/opus", title: "Opus 5" }, { id: "claude/claude-opus-4" }]);
+    const before = listed;
+    await again();
+    expect(listed).toBe(before);
   });
 
   it("takes only listed, plain names from ChatGPT's list", () => {
     const home = temp("codex");
-    writeFileSync(join(home, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-a", visibility: "list" }, { slug: "gpt-b", visibility: "hide" }, { slug: "--bad flag", visibility: "list" }] }));
-    expect(chatgptModels(home)).toEqual(["gpt-a"]);
+    writeFileSync(join(home, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-a", visibility: "list", supported_reasoning_levels: [{ effort: "xhigh" }, { effort: "ultra" }, { effort: "low" }] }, { slug: "gpt-b", visibility: "hide" }, { slug: "--bad flag", visibility: "list" }] }));
+    expect(chatgptModels(home)).toEqual([{ name: "gpt-a", efforts: ["low", "xhigh"] }]);
     expect(chatgptModels(join(home, "none"))).toEqual([]);
   });
 });
 
+describe("Claude Code's list of models", () => {
+  const said = (models: unknown) => JSON.stringify({ type: "control_response", response: { subtype: "success", response: { models } } });
+
+  it("gives exact versions, their levels, and which are older", () => {
+    expect(claudeModelsIn(said([
+      { value: "default", displayName: "Default" },
+      { value: "opus", displayName: "Opus 5.6", supportedEffortLevels: ["low", "max", "later"] },
+      { value: "claude-haiku-4-5", displayName: "Haiku 4.5", overflow: true },
+      { value: "--bad flag" },
+      null,
+    ]))).toEqual([{ name: "opus", title: "Opus 5.6", efforts: ["low", "max"] }, { name: "claude-haiku-4-5", title: "Haiku 4.5", isOlder: true }]);
+  });
+
+  it("is not taken from anything else it says", () => {
+    for (const line of ["", "hello", "null", '{"type":"system"}', said("x")]) expect(claudeModelsIn(line)).toBeNull();
+  });
+});
+
 describe("a turn by an account", () => {
+  it("thinks as hard as the owner chose, and is told nothing when they didn't", () => {
+    expect(turnArgs("claude", "opus", "edit", "s-1", "max").join(" ")).toContain("--model opus --effort max --resume s-1");
+    expect(turnArgs("claude", "opus", "edit").join(" ")).not.toContain("--effort");
+  });
+
   it("may do no more than the chat's mode allows", () => {
     expect(turnArgs("claude", "opus", "read").join(" ")).toContain("--permission-mode plan");
     expect(turnArgs("claude", "opus", "edit").join(" ")).toContain("--permission-mode acceptEdits");
@@ -61,7 +94,7 @@ describe("a turn by an account", () => {
     const program = join(temp("bin"), "claude");
     writeFileSync(program, `#!/bin/sh\nread -r line\necho changed > a.txt\necho '{"type":"result","is_error":false,"result":"I changed it."}'\n`);
     chmodSync(program, 0o755);
-    const accounts = new Accounts(async () => ({ said: SAID.claude, isOk: true }), (id) => (id === "claude" ? program : null));
+    const accounts = new Accounts(async () => ({ said: SAID.claude, isOk: true }), (id) => (id === "claude" ? program : null), undefined, async () => null);
     await accounts.check();
     const home = temp("account-home");
     const registry = new Registry(normalizeConfig({ providers: [], models: {} }), async () => [], () => accounts.models());
@@ -74,7 +107,7 @@ describe("a turn by an account", () => {
     await expect(chats.compact(id)).rejects.toThrow("by themselves");
     // After a restart, before anything has looked at the accounts, the chat keeps its model. Signed out, it says so.
     const restarted = async (said: string) => {
-      const fresh = new Accounts(async () => ({ said, isOk: true }), (known) => (known === "claude" ? program : null));
+      const fresh = new Accounts(async () => ({ said, isOk: true }), (known) => (known === "claude" ? program : null), undefined, async () => null);
       const again = new ChatService({ registry: new Registry(normalizeConfig({ providers: [], models: {} }), async () => [], () => fresh.models()), accounts: fresh, turn: async () => ({ content: "", toolCalls: [] }), home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => dir });
       const notices: string[] = [];
       await again.subscribe(id, 0, (_seq, e) => void (e.type === "notice" && notices.push(e.text)));
@@ -92,7 +125,7 @@ describe("a turn by an account", () => {
     const program = join(temp("speaks"), "program");
     writeFileSync(program, `#!${process.execPath}\nconst out = (m) => console.log(JSON.stringify(m)); const heard = [];\nrequire("readline").createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); heard.push(m); (${script})(m, out, heard); });\n`);
     chmodSync(program, 0o755);
-    return new Accounts(async () => ({ said: SAID[id], isOk: true }), (known) => (known === id ? program : null), () => ["gpt-a"]);
+    return new Accounts(async () => ({ said: SAID[id], isOk: true }), (known) => (known === id ? program : null), () => [{ name: "gpt-a" }], async () => null);
   }
 
   const CLAUDE = `(m, out) => {
@@ -104,7 +137,7 @@ describe("a turn by an account", () => {
       out({ type: "control_request", request_id: "r", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "git push" }, description: "Push it" } });
     } else {
       const yes = m.response.response.behavior === "allow";
-      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: yes ? "pushed" : "no", is_error: !yes }] } });
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: yes ? "pushed" : m.response.response.message, is_error: !yes }] } });
       out({ type: "result", is_error: false, result: yes ? "Pushed." : "Not pushed." });
     }
   }`;
@@ -138,9 +171,9 @@ describe("a turn by an account", () => {
     const allowed = await run(true, "edit");
     expect(allowed.pieces).toEqual(["Let me ", "push."]);
     expect(allowed.asked).toEqual([{ command: "git push", reason: expect.stringContaining("Push it") }]);
-    expect(allowed.steps).toEqual([{ call: "git push", ok: true, output: "pushed" }]);
+    expect(allowed.steps).toEqual([{ call: "git push", ok: true, output: "pushed", did: { tool: "run_command", args: { command: "git push" } } }]);
     expect(allowed.answer).toBe(`Pushed.${limits}`);
-    expect((await run(false, "edit")).steps).toEqual([{ call: "git push", ok: false, output: "no" }]);
+    expect((await run(false, "edit")).steps).toEqual([{ call: "git push", ok: false, output: expect.any(String) }]);
     expect((await run(undefined, "edit")).answer).toMatch(/^Not pushed/);
     // Read only never asks and never allows.
     expect(await run(true, "read")).toMatchObject({ asked: [], answer: expect.stringMatching(/^Not pushed/) });
@@ -166,6 +199,8 @@ describe("a turn by an account", () => {
     const run = (more: object) => accounts.run(accounts.models()[0]!, { prompt: "all of it", cwd: temp("cwd"), may: "edit", signal: new AbortController().signal, onText: () => undefined, ...more });
     expect(await run({})).toBe("new:medium:all of it");
     expect(await run({ isCode: true, resume: { session: "th", prompt: "only new" } })).toBe("th:high:only new");
+    const strong = { ...accounts.models()[0]!, name: "chatgpt/gpt-6.3-astra" };
+    expect(await accounts.run(strong, { prompt: "code", cwd: temp("cwd"), may: "auto", isCode: true, signal: new AbortController().signal, onText: () => undefined })).toBe("new:medium:code");
     expect(await run({ resume: { session: "gone", prompt: "only new" } })).toBe("new:medium:all of it");
     expect(await run({ prompt: "wait", onSteer: (steer: (text: string) => boolean) => steer("late") })).toBe("new:medium:wait new:own:late");
   });
@@ -322,6 +357,49 @@ describe("a turn by an account", () => {
       const said = log().filter((l) => l.said).map((l) => l.said!);
       expect(said[1]).toMatch(/^\(The owner changed what you may do.*You can change files here/);
       expect(said[2]).toBe("three");
+    });
+
+    it("keeps how hard to think, also after a restart, and uses it only for a model that has that level", async () => {
+      const { chats, id, make } = await chat();
+      const given: (string | undefined)[] = [];
+      const model = (chats as unknown as { live: Map<string, { model: { efforts?: string[] } }> }).live.get(id)!.model;
+      const accounts = (chats as unknown as { deps: { accounts: { run: unknown } } }).deps.accounts;
+      accounts.run = async (_: unknown, turn: { effort?: string }) => (given.push(turn.effort), "Done.");
+      await chats.setEffort(id, "max");
+      model.efforts = ["low"];
+      await chats.ask(id, "one");
+      model.efforts = ["low", "max"];
+      await chats.ask(id, "two");
+      expect(given).toEqual([undefined, "max"]);
+      expect((await make().get(id)).chat.effort).toBe("max");
+      await chats.setEffort(id, null);
+      await chats.ask(id, "three");
+      expect(given.at(-1)).toBeUndefined();
+      expect((await make().get(id)).chat.effort).toBeUndefined();
+    });
+
+    it("keeps the list of steps, and says at the end what was seen to happen", async () => {
+      const { chats, id, make } = await chat();
+      const accounts = (chats as unknown as { deps: { accounts: { run: unknown } } }).deps.accounts;
+      type Turn = { cwd: string; tools: { spec: { name: string }; run(args: unknown): Promise<unknown> }[]; onStep(s: unknown): void };
+      const list = (turn: Turn, status: string) => turn.tools.find((t) => t.spec.name === "todo_write")!.run({ items: [{ text: "Change it", status }] });
+      accounts.run = async (_: unknown, turn: Turn) => {
+        await list(turn, "doing");
+        writeFileSync(join(turn.cwd, "new.ts"), "export {};\n");
+        turn.onStep({ call: "npm test", ok: true, output: "", did: { tool: "run_command", args: { command: "npm test" } } });
+        await list(turn, "done");
+        return "Done.";
+      };
+      const events: { type: string; facts?: { parts: string[] }; items?: unknown[] }[] = [];
+      await chats.subscribe(id, 0, (_seq, e) => void events.push(e as never));
+      await chats.ask(id, "one");
+      expect(events.find((e) => e.type === "done")!.facts!.parts.slice(0, 3)).toEqual(["1 file changed", "npm test passed", "all 1 step done"]);
+      expect((await make().get(id)).chat).toMatchObject({ last: { isOpen: false }, todos: [{ status: "done" }] });
+      expect((await chats.diff(id)).proof?.lines.join()).toContain("npm test");
+      accounts.run = async () => "Hello.";
+      await chats.ask(id, "two");
+      expect((await chats.get(id)).chat).toMatchObject({ todos: [] });
+      expect((await chats.get(id)).chat.last).toBeUndefined();
     });
 
     it("forgets the session when the chat is cleared", async () => {

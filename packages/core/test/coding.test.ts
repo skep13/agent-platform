@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chatSystemPrompt } from "../src/chat.js";
 import { ChatService } from "../src/chat-service.js";
-import { Leftovers } from "../src/coding.js";
+import { changedInputs, Leftovers } from "../src/coding.js";
 import { normalizeConfig } from "../src/config.js";
 import type { AgentMessage, Turn, TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
@@ -46,6 +46,50 @@ describe("the same line left in other files", () => {
     const lines = ["});", "return;", 'import { a } from "./somewhere.js";', 'const fs = require("node:fs");', "// a comment that is long enough", "  keepThisLineAsItIs(value);"];
     left.note(lines.join("\n"), "  keepThisLineAsItIs(value);\n  more();");
     expect(left.find(folder({ "other.js": lines.join("\n") }))).toEqual([]);
+  });
+});
+
+describe("what a change leaves behind", () => {
+  const MAIL = "function send(to, subject, urgent = false) {\n  outbox.push({ to, subject });\n}\nmodule.exports = { send };\n";
+  const TAKES_ONE = MAIL.replace("(to, subject, urgent = false)", "({ to, subject, urgent = false })");
+
+  it("knows a function that takes something else, and not one that may take more", () => {
+    expect(changedInputs(MAIL, TAKES_ONE)).toEqual(["send"]);
+    expect(changedInputs(MAIL, MAIL.replace("urgent = false", "urgent = false, copy = null"))).toEqual([]);
+    expect(changedInputs("def total(rows):\n  pass", "def total(rows, tax):\n  pass")).toEqual(["total"]);
+    expect(changedInputs("export const f = (a: string): number => 1;", "export const f = (a: number): number => 1;")).toEqual(["f"]);
+    expect(changedInputs("  if (a) {\n  run(a) {", "  if (b) {\n  run(a) {")).toEqual([]);
+  });
+
+  it("names the files that load it and were not changed, once", () => {
+    const dir = folder({
+      "src/mail.js": TAKES_ONE,
+      "src/signup.js": 'const { send } = require("./mail.js");\nsend({ to: 1 });\n',
+      "src/jobs/digest.js": 'const { send: deliver } = require("../mail.js");\ndeliver(1, 2);\n',
+      "src/jobs/index.js": 'const channels = { email: require("../mail.js").send };\n',
+      "src/post.js": 'const x = require("./email-text.js");\n',
+    });
+    const left = new Leftovers();
+    left.noteFile("src/mail.js", MAIL, TAKES_ONE);
+    left.noteFile("src/signup.js", "send(1);", "send({ to: 1 });");
+    const asked = left.ask(dir)!;
+    expect(asked).toContain("src/jobs/digest.js:1");
+    expect(asked).toContain("src/jobs/index.js:1");
+    expect(asked).not.toMatch(/signup|post\.js/);
+    expect(left.ask(dir)).toBeNull();
+  });
+
+  it("shows a line of the same file that works with the same things, once", () => {
+    const more = "function all(saved) {\n  for (const key of keys) out[key] = saved[key] ? saved[key] : DEFAULTS[key];\n  return other(saved, key);\n}\n";
+    const before = `const one = (saved, key) => {\n  return saved[key] || DEFAULTS[key];\n};\n${more}`;
+    const after = before.replace("saved[key] || DEFAULTS[key]", "key in saved ? saved[key] : DEFAULTS[key]");
+    const left = new Leftovers();
+    left.noteFile("settings.js", before, after);
+    const dir = folder({ "settings.js": after });
+    const asked = left.ask(dir)!;
+    expect(asked).toContain("settings.js:5: for (const key of keys)");
+    expect(asked).not.toContain("other(saved");
+    expect(left.ask(dir)).toBeNull();
   });
 });
 

@@ -3,6 +3,30 @@
 What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
 change between versions. Newest first.
 
+## Unreleased
+
+### Oriel
+
+- **Exact models, and how hard they think.** The model button lists every Claude version your account can use by its full name, with the older
+  ones folded away. **Thinking** sets how hard a Claude or ChatGPT model works on your chat, from Low to Maximum. More takes longer and uses more
+  of your plan. Automatic leaves it to the model, as before.
+- **A list of steps with every model.** Claude and ChatGPT now keep the same list as other models for longer work, and the line above the message
+  box says which step it is on.
+- **What a turn came to.** Under each finished answer: how many files changed, whether the last test passed, how many steps are done and how long it
+  took. It is what Oriel saw happen, not what the model says. Checks that Claude or ChatGPT ran now also count when you apply changes.
+- **A chat can start others.** In Code, a large job can be split: a chat starts up to three others at once, each on its own copy, hears when they
+  are done and takes in their work. Allow asks you before each one. In Auto they start by themselves, up to eight for each message you send.
+  Stopping the first chat stops them all.
+- **Two chats side by side.** Point at a session in the list and choose **Show beside this one**. A side chat opens there too.
+- **Pull requests are followed.** The button above a chat shows how the checks of its pull request do. With **Fix failed checks** on, the chat looks
+  into a failure by itself, up to three times in a row, with what it may do anyway. It never merges by itself. In Auto this is on for a pull
+  request the chat opens. `/watch` and a link follows any other.
+- **Chat reads a folder's readme** before it works on the files, and puts a file you name without a folder in the top one.
+- **Auto stops less.** Its safety check no longer asks you when its own answer was only hard to read, and lets a program you asked for have the setting it needs.
+- **Quicker answers with ChatGPT's Astra models in Code.** Automatic uses Medium thinking there, which solved as much as High in half the time.
+- **Local models miss less when they code.** After a function takes something else, Oriel names the files that use it and weren't changed. It also shows
+  lines like the one that was fixed. A test command that ran no test no longer counts as a failed one.
+
 ## 0.2.1 · 2026-12-27
 
 ### Oriel

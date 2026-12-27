@@ -19,7 +19,16 @@ export interface Model {
   data: DataLevel;
   price?: Price;
   vision?: boolean;
+  /** What its maker calls it, when the name alone doesn't say which version it is. */
+  title?: string;
+  /** How hard it can be told to think, least first. Missing when that can't be set. */
+  efforts?: Effort[];
+  /** A version that a newer one has replaced. */
+  isOlder?: true;
 }
+
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
 
 export type ScoreSource = "config" | "eval" | "default";
 

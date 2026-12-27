@@ -16,24 +16,46 @@ export interface Summary {
   canAct?: boolean;
   /** It works by itself. */
   auto?: boolean;
+  /** How hard the model was told to think. Missing: as it does by itself. */
+  effort?: string | null;
   status: "idle" | "running" | "waiting";
   updated: string;
   todos: { text: string; status: string }[];
+  /** What the last turn came to, in the core's own words. */
+  last?: Facts | null;
   contextPct: number;
+  /** The chat that started this one. */
+  from?: string;
+  /** The chats this one started. */
+  sides?: SideChat[];
+  /** The pull request it opened or follows. */
+  pull?: Pull;
 }
+export type Pull = { slug: string; number: number; url: string; ci: "passing" | "failing" | "pending" | "none"; state: "open" | "closed" | "merged"; failing: string[]; fixes: boolean };
+export type SideChat = { id: string; title: string; status: Summary["status"] };
 export type Line = { kind: "you" | "agent" | "note"; good?: boolean } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
-export type Checks = { state: "passed" | "failed" | "not_run" | "unknown"; command?: string; was?: "passed" | "failed"; after?: string };
+export type Facts = { parts: string[]; isOpen: boolean };
 /** What is known to work about a chat's changes, in the core's own words. */
 export type Proof = { ask: boolean; lines: string[] };
 export type Ask = { id: string; command: string; reason: string };
 export type SharedFile = { name: string; size: number };
 
-/** What was really run after the last change, from the harness and not from the model's own account. */
-export const checkedLine = (c: Checks): string =>
-  c.state === "passed" ? `Checked: ${c.command} passed.`
-  : c.state === "failed" ? `Not passing: ${c.command} failed.`
-  : c.state === "unknown" ? `Not known: ${c.command} ${c.was}, but ${c.after} ran after it and may have changed the code.`
-  : "No check was run after the last change.";
+/** What the side chats are doing, the one that needs the owner first. */
+export function sidesLine(sides: SideChat[]): string {
+  const waiting = sides.filter((s) => s.status === "waiting").length;
+  const working = sides.filter((s) => s.status === "running").length;
+  const said = [...(waiting ? [`${waiting} ${waiting === 1 ? "needs" : "need"} you`] : []), ...(working ? [`${working} working`] : [])];
+  return `Side chats: ${said.join(", ") || `${sides.length} done`}`;
+}
+
+/** The chat a link opens: "#chat/ID". */
+export const linkedChat = (hash: string): string | null => /^#chat\/([a-z0-9]{4,40})$/.exec(hash)?.[1] ?? null;
+
+/** "Steps 2 of 5: Run the tests" while it works on one, and only the count when it doesn't. */
+export function stepsLine(todos: Summary["todos"]): string {
+  const doing = todos.find((t) => t.status === "doing");
+  return `Steps ${todos.filter((t) => t.status === "done").length} of ${todos.length}${doing ? `: ${doing.text}` : ""}`;
+}
 
 export { Unauthorized };
 

@@ -1377,6 +1377,9 @@ models:
 - A `local-only` task or chat is the exception: it asks first, see
   [below](#asking-before-a-local-only-job-uses-the-cloud).
 - `GET /api/models` lists each model's `data` level (and `price`, below).
+- A model may have `title` (its maker's name for it), `efforts` (how hard it can be told to think: `low`, `medium`,
+  `high`, `xhigh`, `max`) and `isOlder`. `POST /api/chats/:id/effort` with `{ "effort": "high" }` sets it for a chat, and
+  `null` leaves it to the model. A level the model doesn't have is kept and not used.
 
 Chats take `data` the same way on `POST /api/chats`; the chat's summary has
 `data`, and `POST /api/chats/:id/model` answers 400 for a model the chat's
@@ -1890,6 +1893,31 @@ same. It asks the owner every time (the question is never remembered), in
 read-only chats too, since only the job it starts can change anything. In
 `annex chat`, `/job [request]` and `/job code [request]` call this route; in
 the web chat it is the `job` command.
+
+## Side chats, pull requests and what a turn came to
+
+A chat's summary (`GET /api/chats`, `GET /api/chats/:id`) also has:
+
+- `todos`: its list of steps, `{ "text", "status": "pending" | "doing" | "done" }`.
+- `last`: what its last turn came to, `{ "parts": ["2 files changed", "tests passed", "40 s"], "isOpen" }`. `isOpen` is true when something is
+  left: a step not done, a check that failed, or changed files with no check run. The `done` and `error` events carry the same as `facts`.
+- `from`: the chat that started it. `sides`: the chats it started, `{ "id", "title", "status" }`. A `side` event follows each change of state.
+- `pull`: the pull request it follows, `{ "slug", "number", "url", "ci", "state", "failing", "fixes", "tries" }`. A `pull` event follows each
+  change, with `null` when it stops.
+
+In Code, on a working copy, the agent has `start_chat` and `side_chats`. Up to three side chats work at once and eight can be started for each
+of the owner's messages. A side chat can't start others, and its work is applied to the chat that started it, never to the owner's checkout.
+When all have ended their turn, the first chat goes on with their reports. In Allow the owner is asked before each start.
+
+```
+POST /api/chats/:id/pull
+{ "url"?: "https://github.com/OWNER/REPO/pull/NUMBER" | null, "fixes"?: true }
+```
+
+Follows a pull request, stops following (`null`), or without `url` changes `fixes` for the one it has. It is looked at once a minute while checks
+run, then every five minutes, until it is merged or closed or seven days have passed, also after a restart. With `fixes`, a failure starts
+a turn with the chat's own permissions, once for each commit and three times in a row at most. It never merges by itself. A chat the owner
+stopped only says what failed. Owner token only.
 
 ## Training runs and experiments
 

@@ -290,6 +290,18 @@ Yes. In **Code**, ask it to push, open a pull request or merge one. In **Chat** 
 
 In **Allow** you approve each of these commands. If Oriel runs as a separate user on your computer, that user needs its own sign-ins and keys.
 
+### Can Oriel fix failed checks on a pull request?
+Also: ci github actions watch follow pr failing tests
+
+Yes. A pull request that a chat opens is followed, and the button above the chat shows how its checks do. Press it and turn on **Fix failed checks**: when one fails, the chat finds out why, fixes it and pushes, up to three times in a row. In **Auto** this is on from the start. In **Allow** it still asks before commands that matter. It never merges by itself. For a pull request made elsewhere, type `/watch` and its link.
+
+### Can Oriel work on several things at once?
+Also: parallel side chats subagents split two chats side by side
+
+Yes. In **Code**, a chat can split a large job and start up to three side chats, each on its own copy of the project. They show under it in the list. When they are done the first chat goes on and takes in their work. Your own files change only when you apply it.
+
+On a wide window you can keep two chats open: point at one in the list and choose **Show beside this one**.
+
 ### How do I let Oriel work on my files?
 Also: folder workspace code repository git edit project changes apply diff undo
 
@@ -315,7 +327,9 @@ A chat stays in the folder it started in, so choosing another folder starts a ne
 ### How much can the model remember, and does it think?
 Also: context window tokens full percent thinking reasoning mode model menu
 
-Choose the model button under the message box. **Context** is how full the chat is, and how much Oriel gives that model at once. Older messages are summarised before it is full. **Thinking** says whether the model reasoned before its last few replies. You turn thinking on or off on the model's own server, not in Oriel.
+Choose the model button under the message box. **Context** is how full the chat is, and how much Oriel gives that model at once. Older messages are summarised before it is full. For a model of your own, **Thinking** says whether it reasoned before its last few replies, and you turn that on or off on its own server.
+
+With a Claude or ChatGPT model you can also set **Thinking**, from Low to Maximum. More helps with hard work, takes longer and uses more of your plan. **Automatic** leaves it to the model. Older versions of Claude are under **Older versions**.
 
 ### Where does Oriel keep my things?
 Also: privacy private data sent stored who can see telegram discord key secrets profile

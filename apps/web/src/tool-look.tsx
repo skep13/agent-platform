@@ -104,6 +104,12 @@ export function toolLook(name: string, input: string): Look {
       return { icon: "book", doing: "Looking in the guide", done: "Looked in the guide" };
     case "todo_write":
       return { icon: "list", doing: "Updating the plan", done: "Updated the plan" };
+    case "start_chat":
+      return { icon: "spark", doing: `Starting a side chat${q}`, done: `Started a side chat${q}` };
+    case "side_chats":
+      return { icon: "history", doing: "Looking at its side chats", done: "Looked at its side chats" };
+    case "watch_pull_request":
+      return { icon: "link", doing: "Following a pull request", done: "Followed a pull request" };
     case "remember":
       return { icon: "brain", doing: "Remembering", done: `Remembered${q}` };
     case "forget":

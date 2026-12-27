@@ -177,6 +177,15 @@ export function projectChecks(root: string): string[] {
   return out;
 }
 
+/** "node --test test/": newer versions of Node take the folder for a file and run no test at all. */
+export function neverStarted(command: string, output: string): boolean {
+  const [program = "", ...rest] = words(command);
+  if (programName(program) !== "node" || !rest.includes("--test")) return false;
+  const missing = /Cannot find module '([^']+)'/.exec(output)?.[1]?.replace(/\\/g, "/");
+  return missing !== undefined && /^\s*(?:ℹ|#) pass 0\b/m.test(output) && rest.some((w) => !w.startsWith("-") && missing.endsWith(`/${w.replace(/^["']|["']$/g, "").replace(/^\.\//, "").replace(/\/+$/, "")}`));
+}
+export const NEVER_STARTED = "\n[No test ran: this version of Node takes that folder for a file. Use node --test without it, or the project's own test script.]";
+
 /** Follows what was changed and what was run, so "it works" is something the harness saw and not something the model said. */
 export class CheckWatch {
   private changed = false;
@@ -184,7 +193,7 @@ export class CheckWatch {
   private failing = new Set<string>();
   private after: string | undefined;
 
-  note(tool: string, args: Record<string, unknown>, ok: boolean): void {
+  note(tool: string, args: Record<string, unknown>, ok: boolean, output = ""): void {
     if (tool === "write_file" || tool === "edit_file") {
       if (!ok || !isCodeFile(String(args.path ?? ""))) return;
       this.changed = true;
@@ -193,6 +202,7 @@ export class CheckWatch {
       return;
     }
     const command = tool === "run_command" ? String(args.command ?? "").trim() : "";
+    if (!ok && neverStarted(command, output)) return;
     if (isCheckCommand(command)) {
       if (this.after) this.forget();
       this.last = { command, ok };

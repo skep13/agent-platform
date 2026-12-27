@@ -15,20 +15,23 @@ import { blocksOf, doingNow, Steps } from "./steps";
 import { Icon } from "./tool-look";
 import { Working } from "./working";
 import { api, type Info, type Model } from "./api";
-import { Answer, call, checkedLine, dayOf, Diff, folderName, size, Unauthorized, Wordmark, type Ask, type Line, type Proof, type SharedFile, type Summary } from "./chat-lib";
+import { Answer, call, dayOf, Diff, folderName, linkedChat, sidesLine, size, stepsLine, Unauthorized, Wordmark, type Ask, type Line, type Proof, type SharedFile, type SideChat, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, SecondLook, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { Secrets } from "./secrets-panel";
 import { BrowserView } from "./browser-view";
 import { PreviewPane, type Preview } from "./preview-pane";
+import { PullPanel, pullLine } from "./pull-panel";
 import { PairPhone } from "./pair-phone";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = SettingsPanel | "settings" | "files" | "folder" | "changes" | "preview" | null;
-const TITLES = { settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", accounts: "Accounts", memory: "Memory", skills: "Skills", store: "Skills store", inside: "Everything it uses", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
+type Panel = SettingsPanel | "settings" | "files" | "folder" | "changes" | "preview" | "pull" | null;
+const TITLES = { pull: "Pull request", settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", accounts: "Accounts", memory: "Memory", skills: "Skills", store: "Skills store", inside: "Everything it uses", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
 const LIST_MS = 15_000;
 const AWAY_MS = 10_000;
+/** This page is the second chat, shown inside another one. It has no list of its own. */
+const IS_BESIDE = window.parent !== window && new URLSearchParams(location.search).has("beside");
 const pairingFailed = () => sessionStorage.getItem("pairing") === "failed";
 interface Command {
   name: string;
@@ -115,9 +118,12 @@ export function Chat() {
   const [ways, setWays] = useState(() => ({ chat: keptWay("chat"), code: keptWay("code") }));
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState(false);
+  /** The chat next to this one. */
+  const [beside, setBeside] = useState<string | null>(null);
   const [palette, setPalette] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
   const [newModel, setNewModel] = useState("");
+  const [newEffort, setNewEffort] = useState<string | null>(null);
   /** Where the next chat works: "" is the shared folder, otherwise a folder's path. Remembered in this browser. */
   const [place, setPlace] = useState(() => localStorage.getItem("place") ?? "");
   const [repos, setRepos] = useState<{ name: string; path: string }[]>([]);
@@ -167,10 +173,12 @@ export function Chat() {
   }, []);
 
   useEffect(() => {
-    refresh().catch(fail);
+    const linked = linkedChat(location.hash);
+    refresh().then(() => (linked ? showLinked.current(linked) : undefined)).catch(fail);
     return () => stream.current?.close();
   }, [refresh, fail]);
 
+  const showLinked = useRef<(id: string) => Promise<void> | undefined>(() => undefined);
   // Chats can be started and carried on from another device, so keep the list current while this page is in view.
   const showing = useRef<() => void>(() => undefined);
   useEffect(() => {
@@ -215,7 +223,7 @@ export function Chat() {
 
   const keepSide = (to: Side) => {
     setSide(to);
-    localStorage.setItem("side", to);
+    if (!IS_BESIDE) localStorage.setItem("side", to);
   };
   const turnTo = (to: Side) => {
     if (to === side) return;
@@ -271,7 +279,7 @@ export function Chat() {
       const e = JSON.parse((raw as MessageEvent<string>).data);
       const add = (line: Line) => setLines((all) => [...all, line]);
       const patchOpen = (p: Partial<Summary>) => setOpen((o) => (o ? { ...o, ...p } : o));
-      if (e.type === "user") add({ kind: "you", text: e.text });
+      if (e.type === "user") (add({ kind: "you", text: e.text }), patchOpen({ last: null }));
       else if (e.type === "text")
         setLines((all) => (all.at(-1)?.kind === "agent" ? [...all.slice(0, -1), { kind: "agent", text: all.at(-1)!.text + e.delta }] : [...all, { kind: "agent", text: e.delta }]));
       else if (e.type === "step_start") add({ kind: "tool", text: e.call, running: true });
@@ -291,9 +299,15 @@ export function Chat() {
       else if (e.type === "todo") patchOpen({ todos: e.items });
       else if (e.type === "preview") (setPreviews((all) => [...all.filter((p) => p.id !== e.preview.id), e.preview]), setPreviewId(e.preview.id), setPanel("preview"));
       else if (e.type === "secret") add({ kind: "note", text: `Used the secret ${e.name}: ${e.use}` });
+      else if (e.type === "side") {
+        const now: SideChat = { id: e.id, title: e.title, status: e.status };
+        setOpen((o) => (o ? { ...o, sides: (o.sides ?? []).some((s) => s.id === now.id) ? o.sides!.map((s) => (s.id === now.id ? now : s)) : [...(o.sides ?? []), now] } : o));
+        if (now.status === "waiting") void notify(`${now.title} needs you`, "A side chat is waiting for your answer.");
+        refresh().catch(fail);
+      } else if (e.type === "pull") patchOpen({ pull: e.pull ?? undefined });
       else if (e.type === "handoff") add({ kind: "note", text: `Handed off to job ${String(e.task).slice(0, 8)}: ${e.request}` });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
-      else if (e.type === "error") add({ kind: "note", text: e.message });
+      else if (e.type === "error") (add({ kind: "note", text: e.message }), patchOpen({ last: e.facts ?? null }));
       else if (e.type === "notice") add({ kind: "note", text: e.text });
       else if (e.type === "done") {
         setLines((all) => all.map((l) => (l.kind === "tool" && l.running ? { ...l, running: false, ok: false } : l)));
@@ -301,16 +315,18 @@ export function Chat() {
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         if (e.stopReason === "stuck") add({ kind: "note", text: "Stopped because it kept repeating the same step." });
         if (e.stopReason === "max_turns") add({ kind: "note", text: 'Stopped after many steps. Say "continue" to go on.' });
-        if (e.checks) add({ kind: "note", text: checkedLine(e.checks), good: e.checks.state === "passed" });
+        patchOpen({ last: e.facts ?? null });
         void loadDiff(id);
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
       } else if (e.type === "status") patchOpen({ status: e.status });
       else if (e.type === "mode") patchOpen({ mode: e.mode, auto: e.auto === true });
       else if (e.type === "model") patchOpen({ model: e.model });
+      else if (e.type === "effort") patchOpen({ effort: e.effort });
     });
   };
 
+  showLinked.current = show;
   showing.current = () => open && void show(open.id).catch(lost);
 
   /** An open chat that is no longer there is closed, not left looking busy. */
@@ -323,6 +339,7 @@ export function Chat() {
     const newWay = ways[side];
     const made = await call<Summary>("/api/chats", { ...(repo ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
     let refused = "";
+    if (newModel && newEffort) await call(`/api/chats/${made.id}/effort`, { effort: newEffort });
     if (made.canAct && newWay !== wayOf(made))
       await call(`/api/chats/${made.id}/mode`, { mode: newWay }).catch(async (e) => {
         // Only the owner may use Auto. Allow asks more, so it is safe to go on with. Read only is never skipped.
@@ -395,12 +412,14 @@ export function Chat() {
     if (open) void act("mode", { mode: way });
   };
 
+  const setEffort = (effort: string | null) => (open ? act("effort", { effort }) : setNewEffort(effort));
   const setModel = (id: string) => (open ? act("model", { model: id }) : setNewModel(id));
 
   const remove = async (c: Summary) => {
     if (!confirm(`Delete "${c.title}" and its working copy? This cannot be undone.`)) return;
     await call(`/api/chats/${c.id}`, undefined, "DELETE").catch(fail);
     if (open?.id === c.id) blank();
+    if (beside === c.id) setBeside(null);
     await refresh().catch(fail);
   };
 
@@ -416,6 +435,7 @@ export function Chat() {
     { name: "files", hint: "Show shared files", run: () => setPanel("files") },
     { name: "diff", changes: true, hint: "Review changes", run: () => setPanel("changes") },
     { name: "apply", changes: true, hint: "Merge the changes", run: apply },
+    { name: "watch", changes: true, hint: "Follow a pull request and fix failed checks", run: (arg) => (arg ? act("pull", { url: arg, fixes: true }) : setPanel("pull")) },
     { name: "undo", changes: true, hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
     { name: "discard", changes: true, hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
     { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
@@ -599,7 +619,7 @@ export function Chat() {
 
   return (
     <div
-      className={`annex app-chat ${panel ? "with-panel" : ""} ${panel === "preview" ? "with-preview" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
+      className={`annex app-chat ${panel ? "with-panel" : ""} ${panel === "preview" ? "with-preview" : ""} ${beside ? "with-beside" : ""} ${IS_BESIDE ? "is-beside" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -626,12 +646,15 @@ export function Chat() {
             <section key={`${day} ${list[0]!.repo}`}>
               <h2>{day}</h2>
               {list.map((c) => (
-                <div key={c.id} className={`row ${open?.id === c.id ? "tc-on" : ""}`}>
+                <div key={c.id} className={`row ${open?.id === c.id || beside === c.id ? "tc-on" : ""} ${c.from && list.some((p) => p.id === c.from) ? "of-other" : ""}`}>
                   <button className="row-open" onClick={() => show(c.id).catch(fail)}>
                     {c.status !== "idle" && <span className="tool-dot tc-live" />}
                     <span>{c.title}</span>
                     {side === "code" && <small>{dayOf(c.updated)}</small>}
                   </button>
+                  {open && open.id !== c.id && (
+                    <button className="row-delete row-beside" onClick={() => setBeside(beside === c.id ? null : c.id)} aria-label={`Show ${c.title} beside this one`} title="Show beside this one">◫</button>
+                  )}
                   <button className="row-delete" onClick={() => void remove(c)} aria-label={`Delete ${c.title}`}>✕</button>
                 </div>
               ))}
@@ -655,6 +678,9 @@ export function Chat() {
           </div>
           {open && previews.length > 0 && panel !== "preview" && (
             <button className="chip" onClick={() => setPanel("preview")}>Preview{previews.length > 1 ? ` · ${previews.length}` : ""}</button>
+          )}
+          {open?.pull && panel !== "pull" && (
+            <button className={`chip ${open.pull.state === "open" && open.pull.ci === "failing" ? "warm" : ""}`} onClick={() => setPanel("pull")}>{pullLine(open.pull)}</button>
           )}
           {open && changed.length > 0 && (
             <button className="chip warm" onClick={() => setPanel("changes")}>{changed.length} changed</button>
@@ -728,15 +754,16 @@ export function Chat() {
             {ask && (
               <div className="ask">
                 <h3>
-                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : /^annex:/.test(ask.command) ? "The agent wants to send this to Annex" : "The agent wants to run a command"}
+                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : /^start chat:/.test(ask.command) ? "The agent wants to start another chat" : /^watch https:/.test(ask.command) ? "The agent wants to follow a pull request" : /^annex:/.test(ask.command) ? "The agent wants to send this to Annex" : "The agent wants to run a command"}
                 </h3>
                 <pre>{ask.command}</pre>
                 <p className="dim">{ask.reason}</p>
                 <button className="primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
-                {!/^(schedule |annex:)/.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
+                {!/^(schedule |annex:|start chat:|watch https:)/.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
                 <button className="tc-danger" onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>Deny</button>
               </div>
             )}
+            {!busy && open?.last && <p className={`turn-facts${open.last.isOpen ? " open" : ""}`}>{open.last.parts.join(" · ")}</p>}
             {busy && !ask && (
               <Working key={`${open.id} ${lines.length} ${lines.at(-1)?.text.length ?? 0}`} doing={doingNow(lines)} />
             )}
@@ -749,9 +776,24 @@ export function Chat() {
               <p className="notice" role="status" onClick={() => setNotice("")}>{notice}</p>
             )}
             {open && page && <BrowserView chat={open.id} page={page} waiting={browserWait} onClose={() => setPage(null)} fail={fail} />}
+            {open && (open.sides?.length ?? 0) > 0 && (
+              <details className="todos" open={open.sides!.some((s) => s.status !== "idle")}>
+                <summary>{sidesLine(open.sides!)}</summary>
+                <ul className="side-chats">
+                  {open.sides!.map((s) => (
+                    <li key={s.id}>
+                      <button onClick={() => (IS_BESIDE || matchMedia("(max-width: 1000px)").matches ? void show(s.id).catch(fail) : setBeside(s.id))}>
+                        {s.status !== "idle" && <span className="tool-dot tc-live" />}
+                        {s.title} <small>{{ idle: "done", running: "working", waiting: "needs you" }[s.status]}</small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {open && open.todos.length > 0 && (
               <details className="todos" open={busy}>
-                <summary>Steps {open.todos.filter((t) => t.status === "done").length}/{open.todos.length}</summary>
+                <summary>{stepsLine(open.todos)}</summary>
                 <ul>
                   {open.todos.map((t, i) => (
                     <li key={i} className={t.status}>{t.text}</li>
@@ -778,7 +820,7 @@ export function Chat() {
                   <input type="file" aria-label="Add files" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
                 </label>
                 {side === "code" && <PlaceMenu place={at} repos={repos} folders={folders} canOpen={canOpen} disabled={busy || needsSetup} pick={workIn} browse={browse} />}
-                <ModelMenu models={online} current={current} pct={open?.contextPct} automatic={!open} disabled={busy} pick={(id) => void setModel(id)} manage={() => setPanel("models")} />
+                <ModelMenu models={online} current={current} pct={open?.contextPct} automatic={!open} disabled={busy} effort={(open ? open.effort : newEffort) ?? null} setEffort={(e) => void setEffort(e)} pick={(id) => void setModel(id)} manage={() => setPanel("models")} />
                 {(open ? open.canAct : !needsProject) && <ModeMenu way={open ? wayOf(open) : ways[side]} disabled={busy} pick={setWay} />}
                 <span className="spacer" />
                 {busy && text.trim() && (
@@ -795,6 +837,12 @@ export function Chat() {
         </div>
       </main>
 
+      {beside && (
+        <section className="beside" aria-label="Second chat">
+          <iframe key={beside} src={`/?beside#chat/${beside}`} title="Second chat" />
+          <button className="beside-close" onClick={() => setBeside(null)} aria-label="Close the second chat">✕</button>
+        </section>
+      )}
       {panel && (
         <aside className="drawer">
           <header>
@@ -836,12 +884,13 @@ export function Chat() {
               </ul>
             </>
           )}
+          {panel === "pull" && <PullPanel pull={open?.pull} name={name} set={(body) => void act("pull", body)} />}
           {panel === "folder" && <FolderPicker from={at} open={openFolder} fail={fail} />}
           {panel === "changes" &&
             (changed.length ? (
               <>
                 <div className="actions">
-                  <button className="primary" disabled={busy} onClick={() => void apply()}>Apply</button>
+                  <button className="primary" disabled={busy} onClick={() => void apply()}>{open?.from ? "Apply to main chat" : "Apply"}</button>
                   <button disabled={busy} onClick={() => act("undo", {}, "Undone.")}>Undo last</button>
                   <button className="tc-danger" disabled={busy} onClick={() => confirm("Throw away this chat's changes?") && void act("discard", {}, "Discarded.")}>Discard</button>
                 </div>
