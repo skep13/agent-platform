@@ -63,10 +63,66 @@ pay for.
 | OpenHands | Mature coding agents and a self-hosted control center | Not limited to code; built around pooling your own machines and subscriptions |
 | n8n / Dify | Visual workflow builders | You describe the job instead of wiring a workflow; agents decide the steps |
 
-What none of them combine: **your local models and your subscriptions in
+What we have not found together in one of them: **your local models and your subscriptions in
 one pool, chosen by measured skill, with one model reviewing another, in a
 view you can watch and approve from any device.** That is the reason to build this rather than
 use one of them.
+
+### The clear reason to pick Oriel
+
+**An agent saying "done, it works" is not proof. Oriel shows you the proof before anything reaches your project.**
+
+When a chat changes code, all of this is on from the start, with any model:
+
+1. The work is done in a copy. Your own files change only when you apply.
+2. Oriel itself records which test or check ran and whether it passed. The model's word is not used.
+3. The result is tied to the exact files it ran on. Change one and the proof is gone.
+4. Next to **Apply** it says what is proven. It asks first if a check failed or never ran, if tests that were already there or the
+   command that runs them were changed, or if your branch has moved on since.
+5. What was checked is written into the merge commit.
+
+What the two closest agents do, from their own documentation on 27 December 2026. They change quickly, so check again before quoting this:
+
+| | Oriel | Hermes Agent | OpenClaw |
+|---|---|---|---|
+| Works in a copy of your repository | Always | [With `-w`](https://hermes-agent.nousresearch.com/docs/user-guide/git-worktrees) | [Always for projects it cloned; a choice for your own folders](https://docs.openclaw.ai/concepts/managed-worktrees) |
+| Wants a check after a code change | On | [`verify_on_stop`, off by default](https://hermes-agent.nousresearch.com/docs/user-guide/configuration) | [One reminder, in local, subagent and background runs](https://docs.openclaw.ai/concepts/agent-loop) |
+| Undo | On | [Checkpoints, off by default](https://hermes-agent.nousresearch.com/docs/user-guide/checkpoints-and-rollback) | Worktrees are saved before they are removed |
+| Ties the result to the exact files, and asks when you apply | Yes | Not found in its docs | Not found in its docs |
+
+Hermes can be stricter than Oriel in one way: its goals can have a gate, a command that must pass, with test files frozen so the agent
+can't edit them. You set that up for each goal.
+
+The coding agents, read the same day. "Not found" means we searched the documentation and did not find it, not that it can't be done:
+
+| Agent | Where it works by default | Undo | Checks and approvals |
+|---|---|---|---|
+| Claude Code | [A background session makes its own copy before it edits](https://code.claude.com/docs/en/agent-view); others work in your folder unless you ask for a copy | [On, for edits made with its own file tools, not for shell commands](https://code.claude.com/docs/en/checkpointing) | Hooks can require a check. Its command sandbox is off until you turn it on |
+| Codex | [Your folder, in a sandbox of the operating system with no network](https://learn.chatgpt.com/docs/agent-approvals-security); [copies are a choice](https://learn.chatgpt.com/docs/environments/git-worktrees) | Not looked at closely | Can review its own work and send approvals to a reviewing model |
+| OpenCode | Your folder | [`/undo` and `/redo`](https://opencode.ai/docs/tui) | [Allows nearly everything until you add rules](https://opencode.ai/docs/permissions) |
+| Cline | Your folder; its terminal version has `--worktree` | [On, and covers commands too](https://docs.cline.bot/core-workflows/checkpoints) | Its terminal version approves tools by itself by default |
+| Goose | Your folder; its docs advise using git | Not found | [Works without asking by default](https://goose-docs.ai/docs/guides/managing-tools/goose-permissions) |
+| Pi | Your folder | Not looked at closely | [No built-in permission system; it suggests a container](https://github.com/earendil-works/pi#permissions--containerization) |
+| Aider | Your folder, with [a commit for each edit](https://aider.chat/docs/git.html) | `/undo` | [Lints its edits; runs tests with `--auto-test`](https://aider.chat/docs/usage/lint-test.html) |
+| OpenHands | Not settled from its docs | Not looked at closely | [An optional critic model scores the work](https://docs.openhands.dev/openhands/usage/agent-canvas/critic) |
+
+We found no mainstream agent that ties a check to the exact files and asks when you apply. **The idea itself is not ours alone:**
+[MergeSeal](https://github.com/mergeseal/mergeseal) and
+[alibi](https://dev.to/neilxbt/your-coding-agent-said-tests-pass-i-built-signed-tree-fingerprints-to-prove-it-1n18) are small add-ons
+that do it for other agents, with signed receipts, which are harder to forge than Oriel's record. Oriel's difference is that it is
+built in, on from the start, and in plain words next to the button you press.
+
+None of this measures which agent writes better code. We have not run Oriel against the others on the same tasks.
+
+What the proof does not say: that the tests are good, that the code does what you meant, or that a check outside the project would
+pass. Any check counts, also a build, a linter or a single test file, so read which command it names. Files git ignores are not part of it. It covers chats in a git repository. Jobs show their last check in the result and are reviewed by a second model, but
+applying one does not ask yet.
+
+If you want the most chat apps, the most ready-made skills or voice, Hermes and OpenClaw are the better choice. For coding alone, with
+the strongest models and a large community, choose Claude Code, Codex or OpenCode. For commands locked in by the operating system,
+choose Codex.
+
+### Where the others are ahead
 
 Where the alternatives are ahead today, and will stay ahead for a while:
 maturity, number of integrations, documentation, and community size. The

@@ -199,8 +199,12 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
     }
   };
 
+  const changes = () => client.chatAction<{ files: string[]; patch: string; proof?: { ask: boolean; lines: string[] } | null }>(chat.id, "diff", undefined, "GET");
+  const showProof = (proof: { lines: string[] } | null | undefined) => proof?.lines.forEach((l) => print(printable(l)));
+
   const showDiff = async () => {
-    const d = await client.chatAction<{ files: string[]; patch: string }>(chat.id, "diff", undefined, "GET");
+    const d = await changes();
+    showProof(d.proof);
     print(d.files.length ? `${d.files.join("\n")}\n\n${printable(d.patch)}` : "No changes yet.");
   };
 
@@ -234,6 +238,12 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
         print("Undone.");
         return false;
       case "apply": {
+        const { proof } = await changes();
+        showProof(proof);
+        if (proof?.ask && !/^y(es)?$/i.test(((await ask("Apply anyway? [y]es, [n]o: ")) ?? "n").trim())) {
+          print("Not applied. The changes are kept.");
+          return false;
+        }
         const r = await client.chatAction<{ merged: boolean }>(chat.id, "apply");
         print(r.merged ? `Applied. The changes were merged into ${chat.repo}.` : "Nothing to apply.");
         return false;
@@ -288,15 +298,16 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   /** Changes not applied yet are not left behind unseen: apply them, keep them for later, or discard them. */
   const leave = async (): Promise<void> => {
     if (!chat.branch) return;
-    let d: { files: string[] };
+    let d: Awaited<ReturnType<typeof changes>>;
     try {
-      d = await client.chatAction<{ files: string[] }>(chat.id, "diff", undefined, "GET");
+      d = await changes();
       chat = (await client.chat(chat.id)).chat;
     } catch (e) {
       return print(`Could not check for changes not applied yet: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!d.files.length) return;
     print(`Changes not applied yet:\n${d.files.map((f) => `  ${f}`).join("\n")}`);
+    showProof(d.proof);
     const a = ((await ask(`[a]pply them to ${chat.repo}, [k]eep them for later, or [x] discard? `)) ?? "k").trim().toLowerCase();
     try {
       if (a === "a" || a === "apply") {

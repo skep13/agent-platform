@@ -208,8 +208,12 @@ export class CheckWatch {
 
   /** Null when no code was changed: there is nothing to check. */
   report(): CheckReport | null {
-    if (!this.changed) return null;
-    if (!this.last) return { state: "not_run" };
+    return this.changed ? (this.ran() ?? { state: "not_run" }) : null;
+  }
+
+  /** The last check that ran and whether it still counts, also when this run changed no code. Null when none ran. */
+  ran(): CheckReport | null {
+    if (!this.last) return null;
     if (this.after) return { state: "unknown", command: this.last.command, was: this.last.ok ? "passed" : "failed", after: this.after };
     const [failed] = this.failing;
     return failed === undefined ? { state: "passed", command: this.last.command } : { state: "failed", command: failed };

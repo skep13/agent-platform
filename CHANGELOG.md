@@ -7,6 +7,10 @@ change between versions. Newest first.
 
 ### Oriel
 
+- **Proof before you apply.** Oriel keeps which test or check passed together with the exact files it ran on, and shows it next to
+  **Apply**. If the files changed since, if the check failed or never ran, if tests that were already there were changed, or if
+  your own branch has moved on, it says so and asks first. An undo brings back the proof of the version it returns to. What was
+  checked is also written into the merge commit. This is for chats that edit a project; jobs show their last check in the result, as before.
 - **Notes that stay tidy.** When you tell Oriel something new, it can replace the note that is now out of date. Facts about you have
   their own list under **Settings**, then **Memory**, apart from notes about your work.
 - **Better search of old chats.** The best match comes first, and Oriel can open the conversation around it.

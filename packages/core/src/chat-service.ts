@@ -23,6 +23,7 @@ import {
   reopenSandbox,
   repoRoot,
   resetSandbox,
+  treeOf,
   type DiffResult,
   type Sandbox,
 } from "./sandbox.js";
@@ -42,6 +43,7 @@ import { HARNESS_MARK } from "./agent.js";
 import { exploreTool } from "./explore.js";
 import { lastSaid, secondLookOn, takeSecondLook } from "./second-look.js";
 import type { CheckReport } from "./harness.js";
+import { applyMessage, noteChecks, proofOf, type CheckRecord, type Proof } from "./proof.js";
 import { UntrustedGitError } from "./git-hardening.js";
 import { clip, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
@@ -170,6 +172,7 @@ interface Live {
   sandbox: Sandbox;
   base: string;
   checkpoints: string[];
+  checked: CheckRecord[];
   history: AgentMessage[];
   /** What was said before the part that is now a summary. */
   earlier: AgentMessage[];
@@ -444,6 +447,7 @@ export class ChatService {
     l.todos = saved.todos ?? [];
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
+    l.checked = reopened ? (saved.checked ?? []) : [];
     l.data = saved.data ?? this.guard.jobLevel(undefined, true);
     l.providers = saved.providers;
     l.cloudModel = readConsent(saved.cloudModel, "chat");
@@ -461,7 +465,7 @@ export class ChatService {
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
     // Event numbers start from the clock, not 0: after a restart they carry on above the ones a page last saw, so it misses nothing.
     const seq = Date.now();
-    return { id, sandbox, base: "", checkpoints: [], history: [], earlier: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), notes: [], takingNotes: false, always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq, turnSeq: seq, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [], fetched: new Map() };
+    return { id, sandbox, base: "", checkpoints: [], checked: [], history: [], earlier: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), notes: [], takingNotes: false, always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq, turnSeq: seq, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [], fetched: new Map() };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -765,7 +769,11 @@ export class ChatService {
       // Together, so a turn that fails half way leaves neither a gap nor a double.
       l.history = result.messages.slice(1);
       l.earlier = addEarlier(l.earlier, forgotten);
-      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label))) await this.announceChanges(l);
+      if (l.mode === "build" && !readOnlyFolder(l.sandbox)) {
+        const changed = await this.checkpoint(l, label);
+        if (result.ran) l.checked = noteChecks(l.checked, await treeOf(l.sandbox), result.ran);
+        if (changed) await this.announceChanges(l);
+      }
       this.keepUnreadNotes(l);
       if (result.stopReason === "model_error") this.emit(l, { type: "error", message: `${result.error ?? "The model stopped answering."} What it did so far is kept: say "continue" to carry on.` });
       else this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason, ...(result.checks ? { checks: result.checks } : {}) });
@@ -907,10 +915,12 @@ export class ChatService {
     if (readOnlyFolder(l.sandbox)) throw new ChatStateError("This folder is not a git repository, so the chat can only read it. Run git init and commit first to let it edit.", "conflict");
   }
 
-  async diff(id: string): Promise<DiffResult> {
+  /** What changed, and what is known to work about it. */
+  async diff(id: string): Promise<DiffResult & { proof: Proof | null }> {
     const l = await this.open(id);
-    if (readOnlyFolder(l.sandbox)) return { files: [], patch: "" };
-    return diffSandbox(l.sandbox, undefined, l.base).then((diff) => this.hideIn(diff), (e: unknown) => {
+    if (readOnlyFolder(l.sandbox)) return { files: [], patch: "", proof: null };
+    const look = async () => ({ ...(await diffSandbox(l.sandbox, undefined, l.base)), proof: await proofOf(l.sandbox, l.base, l.checked) });
+    return look().then((diff) => this.hideIn(diff), (e: unknown) => {
       if (e instanceof UntrustedGitError) throw new ChatStateError(e.message, "conflict");
       throw e;
     });
@@ -934,10 +944,12 @@ export class ChatService {
     this.writable(l);
     await this.checkpoint(l, "before apply");
     try {
-      const r = await applySandbox(l.sandbox, "Annex chat session");
+      const proof = this.hideIn(await proofOf(l.sandbox, l.base, l.checked));
+      const r = await applySandbox(l.sandbox, applyMessage(proof));
       l.sandbox = await this.freshSandbox(l.sandbox.repo);
       l.base = await headSha(l.sandbox);
       l.checkpoints = [];
+      l.checked = [];
       this.emit(l, { type: "changes", files: [] });
       this.persist(l);
       return r;
@@ -955,6 +967,7 @@ export class ChatService {
     l.sandbox = await this.freshSandbox(repo);
     l.base = await headSha(l.sandbox);
     l.checkpoints = [];
+    l.checked = [];
     this.emit(l, { type: "changes", files: [] });
     this.persist(l);
   }
@@ -1038,6 +1051,7 @@ export class ChatService {
       branch: l.sandbox.branch,
       base: l.base,
       checkpoints: l.checkpoints,
+      ...(l.checked.length ? { checked: l.checked } : {}),
       provider: l.model?.provider,
       model: l.model?.name,
       mode: l.mode,

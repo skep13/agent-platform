@@ -38,6 +38,14 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-27 · Claude · Proof before a chat's changes are applied
+
+- `packages/core/src/proof.ts`: a check's result is kept with git's hash of the files it ran on, in the saved chat (`checked`).
+  `GET /api/chats/:id/diff` has `proof`, with the words to show; the web app and both terminal chats ask when `proof.ask` is true.
+- `POST /api/chats/:id/apply` still applies without asking, so scripts keep working. The merge commit says what was checked.
+- Jobs (`tasks.ts`) don't have it yet: they show the last check in their result only.
+- Why someone would pick Oriel over Hermes or OpenClaw is in `docs/RATIONALE.md`, with sources and the date they were read.
+
 ### 2026-12-26 · Claude · Ideas from five other agents, in Oriel
 
 - Branch `oriel-harness-features`, not pushed. The ranked list, what was left out and why: `docs/HARNESS-COMPARISON.md`.
