@@ -47,7 +47,7 @@ const relay: [string, string, string][] = [
 
 const sides: [string, string, string[]][] = [
   ["Chat", "Questions, writing, looking things up and your own files.", ["Remembers what you approve", "Searches the web and your old chats", "Learns how you like things done, as skills you can read"]],
-  ["Code", "Work on a project, in a copy of it.", ["Looks for the same mistake in your other files", "Runs your tests, and shows which ones really passed", "Changes your files only when you apply the work"]],
+  ["Code", "Work on a project, in a copy of it.", ["Asks you as it goes, or works alone in Auto", "Looks for the same mistake in your other files", "Runs your tests, and shows which ones really passed", "Pushes and opens pull requests when you ask", "Changes your files only when you apply the work"]],
 ];
 
 /* Word for word what the core says beside Apply (packages/core/src/proof.ts). */

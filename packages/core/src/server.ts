@@ -1124,8 +1124,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/chats/:id/stop", (c) => chatCall(c, () => chats.stop(id(c))));
     app.post("/api/chats/:id/mode", limitBody, async (c) => {
       const b = await bodyOf(c);
-      if (b.mode !== "plan" && b.mode !== "build") return c.json({ error: 'mode must be "plan" or "build"' }, 400);
-      return chatCall(c, () => chats.setMode(id(c), b.mode as Mode));
+      if (b.mode !== "plan" && b.mode !== "build" && b.mode !== "auto") return c.json({ error: 'mode must be "plan", "build" or "auto"' }, 400);
+      if (b.mode === "auto" && !heldByOwner(c)) return ownerTokenOnly(c, "let a chat work without being asked");
+      return chatCall(c, () => (b.mode === "auto" ? chats.setMode(id(c), "build", true) : chats.setMode(id(c), b.mode as Mode)));
     });
     app.post("/api/chats/:id/model", limitBody, async (c) => {
       const b = await bodyOf(c);

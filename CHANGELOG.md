@@ -11,6 +11,13 @@ change between versions. Newest first.
 
 - **Chat and Code are apart.** A switch at the top of the list turns between everyday chats and work on a project. Code lists its sessions by
   project and has instructions made for programming. Older chats are on the side that fits where they worked.
+- **Read only, Allow or Auto.** In Code you choose how much Oriel may do. Allow asks you before commands that matter. Auto works alone for as
+  long as it takes: the model checks each command that reaches outside the copy against what you asked for, and some things that can't be
+  undone still wait for you.
+- **Your Claude and ChatGPT accounts.** **Settings**, **Accounts** shows whether you are signed in, and changes by itself when you are. Their models
+  are then in the model list, in Chat and Code. You sign in with their own programs, and your plan's limits count.
+- **Pull requests and other machines.** In Code, Oriel can push, open and merge pull requests, and use SSH, with the sign-ins and keys of the
+  account it runs as.
 - **Chat is lighter.** Its instructions are about half as long and no longer about programming, so an ordinary question gets an answer and not
   a plan. Commands for changes, such as `/diff` and `/apply`, show only where there is something to change.
 - **The same mistake in other files.** When Oriel changes a line in Code, it looks for the same line in the rest of the project and has to deal

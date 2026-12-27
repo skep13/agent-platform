@@ -20,10 +20,10 @@ function subscriptionModels(config: Config, workers: SubscriptionWorkers): Model
 export class Registry extends ModelRegistry {
   readonly subscriptions: SubscriptionWorkers;
 
-  constructor(config: Config, lister: Lister = (p) => listModels(p)) {
+  constructor(config: Config, lister: Lister = (p) => listModels(p), accountModels: () => Model[] = () => []) {
     const evals = new EvalStore(config.dataDir);
     const subscriptions = new SubscriptionWorkers(config.subscriptions, config.dataDir, undefined, undefined, config.unknownWorkerProblems);
-    super(config, { listModels: lister, evalScores: () => evals.allScores(), subscriptionModels: () => subscriptionModels(config, subscriptions) });
+    super(config, { listModels: lister, evalScores: () => evals.allScores(), subscriptionModels: () => [...subscriptionModels(config, subscriptions), ...accountModels()] });
     this.subscriptions = subscriptions;
   }
 

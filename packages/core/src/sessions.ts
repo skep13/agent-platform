@@ -21,6 +21,8 @@ export interface SavedSession {
   provider?: string;
   model?: string;
   mode: "plan" | "build";
+  /** It works by itself: the safety check in auto.ts answers for the owner. */
+  auto?: true;
   history: AgentMessage[];
   /** What was said before the part that is now a summary, for the owner to read and the agent to search. Never sent to the model by itself. */
   earlier?: AgentMessage[];

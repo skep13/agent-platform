@@ -12,6 +12,8 @@ export interface Summary {
   branch: string;
   model: string | null;
   mode: "plan" | "build";
+  /** It works by itself. */
+  auto?: boolean;
   status: "idle" | "running" | "waiting";
   updated: string;
   todos: { text: string; status: string }[];

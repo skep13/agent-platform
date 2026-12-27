@@ -1,3 +1,4 @@
+import { ACCOUNT_PROVIDER } from "./accounts.js";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -943,7 +944,8 @@ export class TaskStore extends EventEmitter {
 
   /** An online model by "provider/name" or a name that only one provider has. */
   findModel(given: string): Model | undefined {
-    const online = this.registry.list().filter((m) => m.online);
+    // An account answers in chats only.
+    const online = this.registry.list().filter((m) => m.online && m.provider !== ACCOUNT_PROVIDER);
     return online.find((m) => m.id === given) ?? (online.filter((m) => m.name === given).length === 1 ? online.find((m) => m.name === given) : undefined);
   }
 

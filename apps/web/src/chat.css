@@ -125,6 +125,7 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .annex .chip-menu > .chip { display: flex; align-items: center; gap: 6px; max-width: 100%; }
 .chip-menu > .chip svg { flex: none; }
 .chip-menu > .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.annex .chip-menu:has(> [aria-label^="Permissions"]) { flex: none; }
 .chip-menu > .chip small { flex: none; color: var(--dim); }
 .chip-list { position: absolute; bottom: calc(100% + 6px); left: 0; width: min(320px, 100%); box-sizing: border-box; max-height: min(420px, 60vh); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 6px; z-index: 5; }
 .choices + .choices, .model-facts + .choices { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
@@ -165,6 +166,12 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .secrets .secrets-tokens { display: flex; align-items: center; }
 .drop { border: 1px dashed var(--line); border-radius: var(--r); padding: 20px; text-align: center; color: var(--dim); cursor: pointer; }
 .drop:hover { border-color: var(--orange); }
+.account { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; }
+.account > span:nth-child(2) { flex: 1; min-width: 0; }
+.account small { display: block; color: var(--dim); }
+.account .tool-dot { margin-top: 7px; flex: none; }
+.annex .ways .choice { flex-wrap: wrap; }
+.ways .choice small { order: 3; flex-basis: 100%; }
 .provider { display: flex; gap: 8px; align-items: center; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .proof { list-style: none; margin: 0; padding: 12px; display: grid; gap: 6px; background: var(--panel); border-radius: var(--r); font-size: 0.8125rem; }

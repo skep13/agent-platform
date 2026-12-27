@@ -33,6 +33,9 @@ import type { ChatFilter } from "./chat-search.js";
 import { chatOnSharedFolder, isSharedFolder, opensOnSharedFolder } from "./shared-folder.js";
 import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
 import type { Browser } from "./browser.js";
+import { ACCOUNT_PROVIDER, accountPrompt, type Accounts } from "./accounts.js";
+import { DEFAULT_CONFIG } from "./config.js";
+import { AUTO_NOTE, decide, type Reviewer } from "./auto.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import type { ScheduleCreator } from "./schedules.js";
@@ -76,18 +79,22 @@ export type ChatEvent =
   | { type: "notice"; text: string }
   | { type: "done"; summary: string; stopReason: string; checks?: CheckReport }
   | { type: "error"; message: string }
-  | { type: "mode"; mode: Mode }
+  | { type: "mode"; mode: Mode; auto?: true }
   | { type: "model"; model: string }
   | { type: "handoff"; task: string; request: string }
   | { type: "preview"; preview: Preview }
   | { type: "secret"; name: string; use: string }
   | ({ type: "budget" } & BudgetNotice);
 
+/** Long enough to be left alone for hours. The context is summarised on the way. */
+const AUTO_TURNS = 400;
+const AUTO_COMMAND_MS = 20 * 60_000;
+
 export type ChatStatus = "idle" | "running" | "waiting";
 export type Mode = "plan" | "build";
 export type Decision = "once" | "always" | "deny";
 
-export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void; tier?: Tier; secret?: string; ownerOnly?: boolean }) => Promise<boolean>;
+export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void; tier?: Tier; secret?: string; ownerOnly?: boolean; program?: true }) => Promise<boolean>;
 
 export type RunStarter = (given: RunRequest) => { id: string; name: string };
 
@@ -107,6 +114,7 @@ export interface ChatSummary {
   branch: string;
   model: string | null;
   mode: Mode;
+  auto?: true;
   status: ChatStatus;
   updated: string;
   created: string;
@@ -131,6 +139,8 @@ export interface ChatServiceDeps {
   /** The app's name (brand.name), which the agent uses for itself. */
   name?: string;
   turn: TurnFn;
+  /** The owner's own Claude and ChatGPT sign-ins. */
+  accounts?: Accounts;
   /** Folder for saved chats (the same one the terminal uses, ~/.annex). */
   home: string;
   /** Where working copies are made. */
@@ -203,6 +213,8 @@ interface Live {
   approver?: Approver;
   log: { seq: number; event: ChatEvent }[];
   listeners: Set<(seq: number, event: ChatEvent) => void>;
+  /** Only the owner turns this on, and only their own turns use it. */
+  auto?: true;
   data: DataLevel;
   providers?: ProviderRule;
   cloudModel?: CloudConsent;
@@ -414,6 +426,7 @@ export class ChatService {
       branch: l.sandbox.branch,
       model: l.model?.id ?? null,
       mode: l.mode,
+      ...(l.auto ? { auto: true as const } : {}),
       status: l.status,
       updated: l.updated ?? l.created,
       created: l.created,
@@ -427,7 +440,7 @@ export class ChatService {
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? `${s.provider}/${s.model}` : null, mode: s.mode, status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -441,6 +454,7 @@ export class ChatService {
     const l = this.blank(id, sandbox, saved.title, saved.created);
     l.updated = saved.updated;
     l.mode = saved.branch === "" ? "plan" : saved.mode;
+    if (saved.auto === true && l.mode === "build") l.auto = true;
     l.history = saved.history;
     l.earlier = Array.isArray(saved.earlier) ? saved.earlier : [];
     l.ownerTurns = savedOwnerTurns(saved.ownerTurns);
@@ -477,7 +491,7 @@ export class ChatService {
     const barred = this.guard.barred(job);
     const online = this.deps.registry.list().filter((m) => m.online);
     const allowed = online.filter((m) => !barred.includes(m.id));
-    const found = given ? (online.find((m) => m.id === given) ?? (online.filter((m) => m.name === given).length === 1 ? online.find((m) => m.name === given) : undefined)) : this.deps.registry.pick("worker", "code", barred) ?? allowed[0];
+    const found = given ? (online.find((m) => m.id === given) ?? (online.filter((m) => m.name === given).length === 1 ? online.find((m) => m.name === given) : undefined)) : this.deps.registry.pick("worker", "code", barred) ?? allowed.find((m) => m.provider !== ACCOUNT_PROVIDER);
     if (!found) throw new ChatStateError(given ? `No online model called "${given}".` : online.length ? this.guard.explain(job, "worker") : "No model is online. Connect one first.", given ? "invalid" : "unavailable");
     const refused = this.guard.refusal(found, job);
     if (refused) throw new ChatStateError(`${found.id} cannot be used in this chat: ${refused.reason}.`, given ? "invalid" : "unavailable");
@@ -629,7 +643,9 @@ export class ChatService {
     if (l.model && model !== l.model) this.emit(l, { type: "model", model: model.id });
     l.model = model;
     const provider: ProviderConfig | undefined = this.deps.registry.provider(model.provider);
-    if (!provider) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
+    const isAccount = model.provider === ACCOUNT_PROVIDER;
+    if (!provider && !isAccount) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
+    if (isAccount && (this.causedByToken(l, by) || l.unattended || !this.deps.accounts)) throw new ChatStateError("Only the owner can use their own accounts, in a chat nobody else has written in. Choose another model.", "invalid");
     if (by !== OWNER_NAME) this.markTokenTouched(l);
     l.turnBy = by;
     l.turnToken = byToken;
@@ -648,7 +664,7 @@ export class ChatService {
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
     // Saved before any work: if the core dies now, the message and the working copy are still there. The end of the turn saves over this.
     this.persist(l, [...l.history, { role: "user", content: expanded }, { role: "assistant", content: CUT_OFF }]);
-    void this.askBeforeCloud(l, model, job, (agreed) => this.runTurn(l, provider, model, expanded, text, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
+    void this.askBeforeCloud(l, model, job, (agreed) => !provider ? this.accountTurn(l, model, expanded, text, agreed) : this.runTurn(l, provider, model, expanded, text, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
   }
 
   /** Reading looks at the real folder, so uncommitted files are seen, until there is work in the copy. */
@@ -675,6 +691,34 @@ export class ChatService {
     });
   }
 
+  /** A turn by the owner's own Claude or ChatGPT account. Its program works in the same copy, so changes are shown and applied as always. */
+  private async accountTurn(l: Live, model: Model, expanded: string, label: string, job: Job): Promise<void> {
+    const signal = l.abort!.signal;
+    l.takingNotes = false;
+    const view = this.guard.viewFor(this.levelOf(l));
+    const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
+    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${l.mode === "plan" ? "You can look but not change anything." : l.auto ? AUTO_NOTE.trim() : "You can change files here. Commands that need the owner's yes are refused: say what is left for them to run."}`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view)].filter(Boolean).join("\n\n");
+    const user = { role: "user" as const, content: expanded };
+    try {
+      this.guard.check(model, job);
+      const answer = this.hide(await this.deps.accounts!.run(model, { prompt: accountPrompt(this.hide(system), l.history, expanded), cwd: this.rootOf(l), may: l.mode === "plan" ? "read" : l.auto ? "auto" : "edit", signal, onText: (delta) => this.emit(l, { type: "text", delta: this.hide(delta) }) }));
+      this.guard.record(model, job, undefined);
+      l.history.push(user, { role: "assistant", content: answer });
+      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label))) await this.announceChanges(l);
+      this.emit(l, { type: "done", summary: answer, stopReason: "done" });
+    } catch (e) {
+      const message = signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e);
+      l.history.push(user, { role: "assistant", content: `(${message})` });
+      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label).catch(() => false))) await this.announceChanges(l).catch(() => undefined);
+      this.emit(l, { type: "error", message });
+    } finally {
+      for (const p of l.pending.values()) p.resolve("deny");
+      l.abort = null;
+      this.persist(l);
+      this.setStatus(l, "idle");
+    }
+  }
+
   private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string, job: Job, creator?: ScheduleCreator): Promise<void> {
     const signal = l.abort!.signal;
     const profile = profileFor(model.name);
@@ -683,8 +727,10 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const byToken = this.causedByToken(l, job.by);
+    const auto = l.auto === true && l.mode === "build" && !byToken && !l.unattended;
     const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
     const turn = this.guard.turnFn(this.deps.turn, () => this.jobOf(l, job.by));
+    const reviewer: Reviewer | undefined = auto ? { provider, model: model.name, turn, said: () => l.ownerTurns.map((t) => t.text), signal } : undefined;
     const onStep = (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) });
     const explore = exploreTool({ provider, model: model.name, turn, contextTokens: profile.contextTokens, temperature: profile.temperature, onStep });
     // Pages read here become a report's sources; the fetch tool itself is unchanged.
@@ -718,16 +764,17 @@ export class ChatService {
         turn,
         task: expanded,
         root: this.rootOf(l),
-        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name, kind)}${previewing.length && (kind === "code" || l.mode === "build") ? PREVIEW_NOTE : ""}`,
+        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name, kind)}${previewing.length && (kind === "code" || l.mode === "build") ? PREVIEW_NOTE : ""}${auto ? AUTO_NOTE : ""}`,
         ...(known ? { notes: { text: known, level } } : {}),
         history: l.history,
         tools,
         signal,
-        maxTurns: 40,
+        maxTurns: auto ? AUTO_TURNS : 40,
+        ...(auto ? { commandTimeoutMs: AUTO_COMMAND_MS } : {}),
         ...(leftovers ? { beforeDone: () => { const left = leftovers.ask(l.sandbox.path); return left === null ? null : this.hide(left); } } : {}),
         contextTokens: profile.contextTokens,
         temperature: profile.temperature,
-        approve: (req) => this.askOwner(l, req),
+        approve: (req) => this.askOwner(l, req, reviewer),
         ...(this.deps.secrets ? { hide: this.hide } : {}),
         jail: jailed,
         container,
@@ -855,8 +902,18 @@ export class ChatService {
     return runtime ? { runtime, settings, taskId: l.id, instance: this.deps.instance } : undefined;
   }
 
-  private async askOwner(l: Live, req: Parameters<Approver>[0]): Promise<boolean> {
+  private async askOwner(l: Live, req: Parameters<Approver>[0], reviewer?: Reviewer): Promise<boolean> {
     if (l.unattended) return l.approver ? l.approver({ ...req, ownerOnly: req.tier === "publish" || this.deps.projects?.ruleFor(l.project, "commands") === "owner" }).catch(() => false) : false;
+    if (reviewer && req.program) {
+      const { answer, why } = await decide(req.command, reviewer);
+      if (l.abort?.signal.aborted) return false;
+      if (answer === "run") return true;
+      if (answer === "refuse") {
+        this.emit(l, { type: "notice", text: `Auto didn't run \`${this.hide(req.command)}\`. ${why}`.trim() });
+        return false;
+      }
+      req = { ...req, reason: `Auto stopped to ask. ${why}` };
+    }
     const key = approvalKey(req.command);
     const everyTime = asksEveryTime(req.tier) || !rememberable(req.command);
     const tokenTurn = l.turnBy !== OWNER_NAME;
@@ -982,12 +1039,14 @@ export class ChatService {
 
   // ---- settings and history
 
-  async setMode(id: string, mode: Mode): Promise<void> {
+  async setMode(id: string, mode: Mode, auto = false): Promise<void> {
     const l = await this.open(id);
     this.idle(l);
     if (mode === "build") this.writable(l);
     l.mode = mode;
-    this.emit(l, { type: "mode", mode });
+    if (auto && mode === "build") l.auto = true;
+    else delete l.auto;
+    this.emit(l, { type: "mode", mode, ...(l.auto ? { auto: true as const } : {}) });
     this.persist(l);
   }
 
@@ -1063,6 +1122,7 @@ export class ChatService {
       provider: l.model?.provider,
       model: l.model?.name,
       mode: l.mode,
+      ...(l.auto ? { auto: true as const } : {}),
       history,
       ...(l.earlier.length ? { earlier: l.earlier } : {}),
       todos: l.todos,

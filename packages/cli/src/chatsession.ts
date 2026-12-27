@@ -219,7 +219,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
         print(CHAT_HELP);
         return false;
       case "mode": {
-        if (arg !== "plan" && arg !== "build") return print("Use /mode plan or /mode build."), false;
+        if (arg !== "plan" && arg !== "build" && arg !== "auto") return print("Use /mode plan, /mode build (you approve) or /mode auto."), false;
         await client.chatAction(chat.id, "mode", { mode: arg });
         print(`mode: ${arg}${arg === "plan" ? " (read only)" : ""}`);
         return false;
