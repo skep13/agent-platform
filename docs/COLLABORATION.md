@@ -46,6 +46,13 @@ changes that touch the same files should be done one at a time, not in parallel.
 - The second look is off by default and only tested with scripted models. Next: measure it on a real local model, with and without,
   before anyone turns it on for everybody.
 
+### 2026-12-26 · Claude · Privacy policy covers models run by online services
+
+- A model on Annex can be one that a hosted service runs. The privacy policy, the guide and the help assistant's summary now say so,
+  and name OpenRouter, which the owner is about to connect. Merge and put it live before that model is switched on.
+- `TERMS_CHANGED` is 27 December 2026, so members are asked to read it at their next sign-in. Don't put it live before that date:
+  they'd be asked every time until then, and `test_hub_shop.py` fails until midnight UTC for the same reason.
+
 ### 2026-12-24 · Claude · One bad item no longer stops Annex handing out work
 
 - A test question sent in the wrong shape made the hub's loop fail every second, before it reached the projects. Every step and every

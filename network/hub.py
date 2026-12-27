@@ -3044,7 +3044,7 @@ class Server(ThreadingHTTPServer):
 
 
 HEAD_PAGES = ("/", "/home.html", "/room", "/room/", "/index.html", "/healthz")
-TERMS_CHANGED = 1798070400        # 2026-12-24: when the terms or privacy policy last changed in a way that matters
+TERMS_CHANGED = 1798329600        # 2026-12-27: when the terms or privacy policy last changed in a way that matters
 GONE = ("/api/human/post", "/api/messages", "/api/messages/search")
 
 PUBLIC_URL = os.environ.get("AGENT_ROOM_PUBLIC_URL", "").rstrip("/")
