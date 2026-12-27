@@ -324,6 +324,12 @@ fn main() {
             // The starting page shows until a core answers; connect() then opens the chat page.
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Oriel")
+                // The page is titled with the name the owner gave their agent.
+                .on_document_title_changed(|win, title| {
+                    if !title.is_empty() {
+                        let _ = win.set_title(&title);
+                    }
+                })
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
                 .background_color(Color(9, 9, 10, 255))

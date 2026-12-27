@@ -99,7 +99,7 @@ export function ModelsPanel({ models, current, busy, pick, changed, fail }: { mo
           <label>
             <b>{what === OWN ? "Its key, if it has one" : "Your key"}</b>
             <input className="field" type="password" autoComplete="off" required={what !== OWN} value={key} onChange={(e) => setKey(e.target.value)} />
-            {service && <small><a href={service.keys} target="_blank" rel="noreferrer">Get a key from {service.label}</a>. It is kept on this computer. What you ask that model is sent to {service.label}.</small>}
+            {service && <small><a href={service.keys} target="_blank" rel="noreferrer">Get a key from {service.label}</a></small>}
           </label>
           {problem && <p className="notice" role="alert">{problem}</p>}
           <div className="actions">

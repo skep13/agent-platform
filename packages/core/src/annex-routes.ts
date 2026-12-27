@@ -51,7 +51,7 @@ export function annexRoutes(network: AnnexNetwork, startTask?: StartAskingTask):
     app.get("/api/annex/shop", ownerOnly((c) => answer(c, async () => ({ tools: await network.shop() }))));
     app.get("/api/annex/handoffs", ownerOnly((c) => answer(c, async () => ({ handoffs: await network.handoffs() }))));
     app.post("/api/annex/handoffs/:id/run", ownerOnly((c) => answer(c, async () => {
-      if (!startTask) throw new AnnexError("Oriel needs tasks.workspace set to run fixes", 409);
+      if (!startTask) throw new AnnexError("Set tasks.workspace in config.yaml to run fixes", 409);
       const id = Number(c.req.param("id"));
       const h = (await network.handoffs()).find((x) => x.id === id);
       if (!h) throw new AnnexError("no such handoff waiting", 404);

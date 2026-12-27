@@ -14,6 +14,8 @@ type Piece = [text: string, fg?: string];
 
 export interface BannerInfo {
   name: string;
+  /** The owner's own logo (look.ts). */
+  art?: string[] | null;
   version: string;
   url: string;
   providers: { id: string; online: boolean; models: number; error?: string }[];
@@ -64,7 +66,7 @@ export function banner(info: BannerInfo, opts: { tty?: boolean; env?: NodeJS.Pro
   const tty = opts.tty ?? process.stdout.isTTY === true;
   if (!tty || env.NO_COLOR || env.TERM === "dumb") return plain(info);
   const out: string[] = [""];
-  for (const l of splashLines(true, info.name)) out.push(`  ${l}`);
+  for (const l of splashLines(true, info.name, info.art)) out.push(`  ${l}`);
   out.push("");
   for (const r of statusLines(info)) out.push(`  ${paint(r)}`.trimEnd());
   out.push("");

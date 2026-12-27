@@ -1,5 +1,6 @@
 .phone-app { max-width: 720px; margin: 0 auto; min-height: 100dvh; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); overflow-wrap: anywhere; font-size: 1rem; }
 .phone-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.phone-brand img { flex: none; width: 28px; height: 28px; }
 .phone-brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; text-decoration: none; }
 .phone-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .phone-actions .ghost { margin-left: 0; }

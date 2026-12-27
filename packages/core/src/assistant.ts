@@ -9,7 +9,7 @@ import type { RemoteApprover } from "./tasks.js";
 import { Telegram } from "./telegram.js";
 
 /** The parts that work while nobody is at the screen: scheduled jobs and Telegram. */
-export function createAssistant(chats: ChatService, home: string, folder: () => string = dropDir, fetchFn: typeof fetch = fetch, discordPollMs?: number) {
+export function createAssistant(chats: ChatService, home: string, folder: () => string = dropDir, fetchFn: typeof fetch = fetch, discordPollMs?: number, name?: () => string) {
   /** Discord when it is set up, otherwise a paired Telegram phone. With neither, the answer is no. */
   const ask = (question: string, ownerOnly = false) => (discord.configured ? discord.confirm(question, undefined, { ownerOnly }) : telegram.confirm(question, undefined, { ownerOnly }));
   let approver: RemoteApprover | undefined;
@@ -51,9 +51,9 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
     };
   };
 
-  const telegram: Telegram = new Telegram(home, conversation("Telegram", () => telegram.status().access), fetchFn);
+  const telegram: Telegram = new Telegram(home, conversation("Telegram", () => telegram.status().access), fetchFn, name);
   const talkOnDiscord = conversation("Discord", () => discord.status().access);
-  const discord: Discord = new Discord(home, fetchFn, discordPollMs, (text) => talkOnDiscord("owner", text));
+  const discord: Discord = new Discord(home, fetchFn, discordPollMs, (text) => talkOnDiscord("owner", text), undefined, name);
 
   const scheduler = new Scheduler(home, async (s, input) => {
     const access = s.access ?? "read";

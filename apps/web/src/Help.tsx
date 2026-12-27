@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type GuideEntry } from "./api";
 import { Answer } from "./chat-lib";
+import { DEFAULT_NAME, useLook } from "./look";
 import "./chat.css";
 
 interface Step { title: string; done: boolean; entry: string; href?: string; action?: string }
@@ -9,7 +10,7 @@ interface Step { title: string; done: boolean; entry: string; href?: string; act
 export function Help() {
   const [entries, setEntries] = useState<GuideEntry[]>([]);
   const [steps, setSteps] = useState<Step[]>([]);
-  const [name, setName] = useState("Oriel");
+  const { name } = useLook();
   const [q, setQ] = useState("");
   const [found, setFound] = useState<GuideEntry[] | null>(null);
   const [error, setError] = useState("");
@@ -24,7 +25,6 @@ export function Help() {
           fetch("/api/chats").then((r) => (r.ok ? (r.json() as Promise<{ chats: unknown[] }>) : null)).catch(() => null),
           api.annex().catch(() => null),
         ]);
-        setName(info.name);
         setSteps([
           { title: "Get a model online", done: models.models.some((m) => m.online), entry: "oriel-says-no-model-is-online" },
           { title: "Choose a folder to work in", done: info.chat !== false, entry: "how-do-i-let-oriel-work-on-my-files" },
@@ -69,7 +69,7 @@ export function Help() {
             <button className="primary">Find</button>
           </div>
         </form>
-        <p className="dim">This looks through the guide. You can also ask {name} in any chat: it reads the same guide, using your own model.</p>
+        <p className="dim">This looks through the guide. You can also ask {name} in any chat: it reads the same guide, using your own model.{name !== DEFAULT_NAME && ` The guide says ${DEFAULT_NAME} where it means ${name}.`}</p>
         {error && <p role="alert">Can't load help: {error.replace(/\.$/, "")}. <a href="#">Go to chat</a></p>}
         {found && (
           <section aria-live="polite" className="help-found">

@@ -32,7 +32,7 @@ export function readKept<T>(file: string, empty: T, isSound: (saved: unknown) =>
 export const isRecord = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Writes the whole file or nothing: a crash or a full disk leaves the old one. Refuses to replace a file it may not read. */
-export function writeKept(file: string, text: string): void {
+export function writeKept(file: string, text: string | Uint8Array): void {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   let path = file;
   if (existsSync(file)) {

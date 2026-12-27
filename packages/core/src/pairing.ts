@@ -20,8 +20,13 @@ function newCode(): string {
   return `${letters.slice(0, GROUP_LENGTH)}-${letters.slice(GROUP_LENGTH)}`;
 }
 
-interface Waiting {
+/** What a code gives: a token for the phone app, or the owner's own access for one browser. */
+export interface Pairs {
   name: string;
+  browser: boolean;
+}
+
+interface Waiting extends Pairs {
   digest: Buffer;
   expiresAt: number;
   wrongTries: number;
@@ -32,10 +37,10 @@ export class PairingCodes {
 
   constructor(private now: () => number = Date.now) {}
 
-  make(name: string): { code: string; expires: string } {
+  make(name: string, browser = false): { code: string; expires: string } {
     const code = newCode();
     const expiresAt = this.now() + CODE_MINUTES * 60_000;
-    this.waiting = { name, digest: digestOf(plainCode(code)), expiresAt, wrongTries: 0 };
+    this.waiting = { name, browser, digest: digestOf(plainCode(code)), expiresAt, wrongTries: 0 };
     return { code, expires: new Date(expiresAt).toISOString() };
   }
 
@@ -43,7 +48,7 @@ export class PairingCodes {
     return this.waiting !== null && this.now() < this.waiting.expiresAt;
   }
 
-  redeem(typed: string): string | null {
+  redeem(typed: string): Pairs | null {
     const waiting = this.waiting;
     if (!waiting) return null;
     if (this.now() >= waiting.expiresAt) {
@@ -57,7 +62,7 @@ export class PairingCodes {
       return null;
     }
     this.waiting = null;
-    return waiting.name;
+    return { name: waiting.name, browser: waiting.browser };
   }
 }
 
@@ -93,6 +98,11 @@ export function phoneAddresses(server: { host: string; port: number; allowedHost
 
 export function pairingLink(address: string, code: string): string {
   return `annex://pair?${new URLSearchParams({ address, code })}`;
+}
+
+/** The code is after the #, which a browser keeps to itself: it is in no request and no server log. */
+export function browserLink(address: string, code: string): string {
+  return `${address}/#pair=${code}`;
 }
 
 export function freePhoneName(taken: string[]): string {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, onAuthRequired, onTaskEvents, type Info, type Task, type TaskSummary } from "./api";
 import { Login, TaskView, type TaskActions } from "./App";
+import { Mark, useLook } from "./look";
 import { detailsToLoad, pendingApprovals, phoneRoute, type PendingApproval, type PhoneView } from "./phone-lib";
 import { RunsView, WatchersView } from "./ops-panels";
 import { inPhoneApp, noticesSince, phoneApp, seenIn, signInAgainOnce, type Seen } from "./phone-app";
@@ -274,13 +275,11 @@ function usePhoneData(followed: string | null, paused: boolean) {
 export function Phone() {
   const route = phoneRoute(useHash());
   const [needsLogin, setNeedsLogin] = useState(false);
+  const { name } = useLook();
   const { info, summaries, details, error, setError, load } = usePhoneData(route.taskId, needsLogin);
 
   useAppNotices(summaries, details, info !== null);
   useEffect(() => onAuthRequired(() => setNeedsLogin(true)), []);
-  useEffect(() => {
-    if (info) document.title = info.name;
-  }, [info]);
 
   const showError = useCallback((message: string) => setError(message), [setError]);
   const failView = useCallback((e: unknown) => setError(messageOf(e)), [setError]);
@@ -319,7 +318,7 @@ export function Phone() {
   return (
     <div className="phone-app">
       <header className="phone-header">
-        <a className="phone-brand" href="#phone"><img src="/icon.svg" width="28" height="28" alt="" />{info?.name ?? ""}</a>
+        <a className="phone-brand" href="#phone"><Mark /><span>{name}</span></a>
         <div className="phone-actions">
           <NotificationsToggle onError={showError} />
           {info?.auth === "token" && <button className="ghost" onClick={() => void signOut()}>Sign out</button>}
@@ -351,7 +350,7 @@ export function Phone() {
           <ApprovalsView approvals={approvals} reviews={reviews} answer={answer} />
         )}
       </main>
-      <footer className="phone-footer">{inPhoneApp() ? <ShareLinkOpener onError={showError} /> : <a href="#">Desktop view</a>}</footer>
+      <footer className="phone-footer">{inPhoneApp() ? <ShareLinkOpener onError={showError} /> : <a href="#">Chats</a>}</footer>
     </div>
   );
 }

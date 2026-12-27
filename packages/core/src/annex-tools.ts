@@ -76,7 +76,7 @@ function tool(network: AnnexNetwork, spec: Tool["spec"], run: (args: Record<stri
   return {
     spec,
     async run(args, ctx) {
-      if (!network.linked()) return fail("Oriel isn't linked to Annex. The owner can link it in the Annex tab.");
+      if (!network.linked()) return fail("You aren't linked to Annex. The owner can link you in the Annex tab.");
       if (!ctx.approve) return fail(`${spec.name} needs an owner who can approve it, and none is connected.`);
       try {
         return await run(args, ctx);

@@ -143,7 +143,7 @@ export class AnnexNetwork {
   }
 
   private async call(path: string, init: RequestInit = {}, token = this.token()): Promise<Record<string, unknown>> {
-    if (!token) throw new AnnexError("Oriel isn't linked to Annex yet", 409);
+    if (!token) throw new AnnexError("This agent isn't linked to Annex yet", 409);
     const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     if (init.body) headers["Content-Type"] = "application/json";
     let res: Response;

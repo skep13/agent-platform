@@ -7,6 +7,15 @@ change between versions. Newest first.
 
 ### Oriel
 
+- **Make it your own.** Give your agent a name, a picture and a logo under **Settings**, or with `/look` in a chat. They show in the app, the browser
+  tab and the terminal, and the agent uses the name for itself. One button goes back to Oriel's. Commands and settings files keep their names.
+- **Open a folder** from the button under the message box, or with `/folder`. Oriel uses it where it is, with nothing to upload. It can edit
+  in a Git repository and read anywhere else.
+- **The model button** shows how full the chat is and whether the model thinks, next to the models you can change to.
+- **Use it from your phone's browser**, with no app. **Settings**, **Phone** shows a code to scan. Then you see the same chats as on your
+  computer, live, and can type, stop and answer. Each phone can be removed by itself. Your computer needs an address the phone can reach:
+  the guide shows how with Tailscale.
+- **Shorter settings panels.** What is kept where is now one entry in the guide.
 - **Proof before you apply.** Oriel keeps which test or check passed together with the exact files it ran on, and shows it next to
   **Apply**. If the files changed since, if the check failed or never ran, if tests that were already there were changed, or if
   your own branch has moved on, it says so and asks first. An undo brings back the proof of the version it returns to. What was

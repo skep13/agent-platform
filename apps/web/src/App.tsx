@@ -3,7 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, onAuthRequired, onTaskEvents, subtaskStates, UPLOAD_ACCEPT, uploadBodies, uploadUrl, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary, type UploadInfo } from "./api";
 import { GlobalSpace } from "./annex-global";
-import { DEFAULT_NAME } from "./chat-lib";
+import { Mark, useLook } from "./look";
 import { PreviewPane, taskPreviews } from "./preview-pane";
 import { ShareBox } from "./share-box";
 import { TaskBrowser } from "./task-browser";
@@ -461,7 +461,7 @@ export function Login({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.login(token.trim());
+      await api.signIn(token.trim());
       setToken("");
       onDone();
     } catch (err) {
@@ -503,6 +503,7 @@ export type Space = "personal" | "global";
 export function App({ space }: { space: Space }) {
   const [needsLogin, setNeedsLogin] = useState(false);
   const [info, setInfo] = useState<Info | null>(null);
+  const { name } = useLook();
   const [models, setModels] = useState<Model[]>([]);
   const [slots, setSlots] = useState<Slots | null>(null);
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
@@ -568,9 +569,6 @@ export function App({ space }: { space: Space }) {
     });
   }, [loadAll, needsLogin]);
 
-  useEffect(() => {
-    if (info) document.title = info.name;
-  }, [info]);
 
   const queuedId = selected?.status === "queued" ? selected.id : null;
   useEffect(() => {
@@ -673,8 +671,8 @@ export function App({ space }: { space: Space }) {
     <div className={`app view-${view} space-${space}`}>
       <header className="topbar">
         <a className="brand" href="#" title="Back to chat">
-          <span className="mark" aria-hidden />
-          <span>{info?.name ?? "…"}</span>
+          <Mark className="mark" />
+          <span>{name}</span>
         </a>
         <div className="space-switch" role="tablist" aria-label="This computer or Annex">
           <button role="tab" aria-selected={space === "personal"} className={space === "personal" ? "on" : ""} onClick={() => { location.hash = "tasks"; }}>Personal</button>
@@ -696,7 +694,7 @@ export function App({ space }: { space: Space }) {
       {error && <div className="banner" role="alert">{error} <button className="ghost" onClick={() => void loadAll()}>Retry</button></div>}
 
       {space === "global" ? (
-        <GlobalSpace name={info?.name ?? DEFAULT_NAME} />
+        <GlobalSpace name={name} />
       ) : (<>
       <nav className="sidebar">
         <button className="new" onClick={() => { setSelected(null); setView("task"); }}>New task</button>

@@ -50,6 +50,8 @@ export interface Turn {
   usage?: Usage;
   /** The reply hit the token limit, so its end is missing. */
   cut?: boolean;
+  /** The model reasoned before this reply. Its reasoning is not kept. */
+  thought?: boolean;
   content: string;
   toolCalls: ToolCall[];
 }

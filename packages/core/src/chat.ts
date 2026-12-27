@@ -13,6 +13,7 @@ import { applyMessage, noteChecks, proofOf, type CheckRecord, type Proof } from 
 import { DEFAULT_CONFIG, loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
 import { loadInstructions, repoOverview } from "./instructions.js";
+import { Look, nameNote } from "./look.js";
 import { createSpinner, inputRule, splashLines, statusLine, welcomeBox } from "./splash.js";
 import { chatTurn, listModels, type AgentMessage, type TurnFn } from "./llm.js";
 import { AnnexNetwork } from "./annex-network.js";
@@ -71,7 +72,7 @@ Ctrl-C stops it. Commands typed meanwhile run when it has finished. Useful extra
   /second-look [on|off]   have changed code looked at again before it says done
   /todo  /tools  /compact  /clear  /help  /exit`;
 
-export const chatSystem = (name: string): string => `You are ${name}, a careful senior engineer working with the owner in a copy (git worktree) of their repository. The owner reads each step as it happens.
+export const chatSystem = (name: string): string => `You are ${name}, a careful senior engineer working with the owner in a copy (git worktree) of their repository.${nameNote(name)} The owner reads each step as it happens.
 - Orient first: search_text and find_files before reading whole files. Read only what you need.
 - Make the smallest change that solves the problem. Use edit_file for changes; do not paste whole files.
 - For a job with several steps, keep a list with todo_write and update it as you go.
@@ -191,7 +192,8 @@ function configuredName(): string {
 /** Runs the interactive chat. Returns the exit code. */
 export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const home = io.home ?? join(homedir(), ".annex");
-  const brandName = io.providers ? DEFAULT_CONFIG.brand.name : configuredName();
+  const look = new Look(home, io.providers ? DEFAULT_CONFIG.brand.name : configuredName());
+  const brandName = look.name;
   keepStoredSecretsFromCommands();
   const book = new ProviderBook(home);
   const modelsFor = io.modelsFor ?? ((p: ProviderConfig) => listModels(p, 2500).catch(() => []));
@@ -382,7 +384,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   };
 
   if (io.banner) {
-    for (const l of splashLines(true, brandName)) io.line(l);
+    for (const l of splashLines(true, brandName, look.art())) io.line(l);
     io.line("");
     const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
     for (const l of welcomeBox({ name: brandName, version, model: choice ? `${choice.provider.id}/${choice.model}` : "none (use /delegate)", mode, repo: sandbox.repo, branch: sandbox.branch, delegates: delegates.map((d) => d.name) }, true)) io.line(l);

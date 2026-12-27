@@ -1,3 +1,5 @@
+import { learnLook } from "./look";
+import { isPairingCode } from "./phone-lib";
 import type { Preview } from "./preview-pane";
 
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -146,6 +148,12 @@ export interface Task extends TaskSummary {
 
 export type SharedItem = { task: string } | { preview: string };
 
+/** A phone or program with access of its own. */
+export interface Holder {
+  name: string;
+  createdAt: string;
+}
+
 export interface PhoneCode {
   name: string;
   address: string;
@@ -177,6 +185,10 @@ export interface Model {
   score: number;
   scores: Partial<Record<Skill, number>>;
   online: boolean;
+  /** How much of a chat it is given at once. This and `thinks` are missing on older cores. */
+  contextTokens?: number;
+  /** Whether its replies held reasoning. Missing until it has answered. */
+  thinks?: boolean;
   usage?: { enabled: boolean; reason: string | null };
 }
 
@@ -193,6 +205,9 @@ export type Slots = Record<Role, string | null>;
 
 export interface Info {
   name: string;
+  /** Missing on older cores. */
+  picture?: string | null;
+  logo?: string | null;
   version: string;
   auth: "token" | "off";
   /** False when the core has no folder to chat in (tasks.workspace); missing on older cores. */
@@ -357,15 +372,23 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token }),
     }).then(json<{ ok: true }>),
+  pair: (code: string) => postJson<{ name: string }>("/api/pair", { code }),
+  /** What someone types to get in: a code from their computer, or the owner token. */
+  signIn: (typed: string): Promise<unknown> => (isPairingCode(typed) ? api.pair(typed) : api.login(typed)).then(() => sessionStorage.removeItem("pairing")),
+  allowHost: (host: string) => postJson<unknown>("/api/server/allowed-hosts", { host }),
   phoneAddresses: () => fetch("/api/pairing").then(json<{ addresses: string[] }>),
-  phoneCode: (name: string, address: string) => postJson<PhoneCode>("/api/pairing", { address, ...(name ? { name } : {}) }),
-  tokens: () => fetch("/api/tokens").then(json<{ tokens: { name: string; createdAt: string }[] }>),
+  phoneCode: (name: string, address: string, browser: boolean) => postJson<PhoneCode>("/api/pairing", { address, browser, ...(name ? { name } : {}) }),
+  tokens: () => fetch("/api/tokens").then(json<{ tokens: Holder[]; devices?: Holder[] }>),
   revokeToken: (name: string) => fetch(`/api/tokens/${encodeURIComponent(name)}`, { method: "DELETE" }).then(json<{ revoked: string }>),
   shares: () => fetch("/api/shares").then(json<{ shares: Share[]; reach: ShareReach }>),
   makeShare: (item: SharedItem, days: number) => postJson<{ share: Share; url: string; reach: ShareReach }>("/api/shares", { ...item, days }),
   revokeShare: (id: string) => fetch(`/api/shares/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<{ ok: true }>),
   logout: () => post<{ ok: true }>("/api/logout"),
-  info: () => fetch("/api/info").then(json<Info>),
+  info: () =>
+    fetch("/api/info").then(json<Info>).then((info) => {
+      learnLook(info); // whichever page asks, the name and logo are up to date everywhere
+      return info;
+    }),
   models: () => fetch("/api/models").then(json<{ models: Model[]; slots: Slots }>),
   refreshModels: () =>
     fetch("/api/models/refresh", { method: "POST" }).then(

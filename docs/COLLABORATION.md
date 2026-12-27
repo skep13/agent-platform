@@ -38,6 +38,27 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-27 · Claude · Oriel from a phone's browser
+
+- A code from Settings, Phone pairs a phone's browser as the owner: `Principal` is `{ kind: "owner", device }`. **A route about who has access
+  must refuse `device`** (`ownerRoutes` and `pairing-routes.ts` do). When access ends, compare `removableName(principal)`.
+- No relay: the address is Tailscale's or a tunnel's (DECISIONS.md). Not tried on a real phone. Chats don't push notifications yet.
+
+### 2026-12-26 · Claude · A name, picture and logo of your own for Oriel
+
+- Settings has an entry for the agent itself (`/look`). The choices are in `~/.annex/look.json` and `~/.annex/look/`; the name there wins over
+  `brand.name`, which is now what a reset goes back to. **Read the name from `Look` (`packages/core/src/look.ts`), not from
+  `config.brand.name`**; in the web app use `useLook()`, `<Mark />` and `<Face />` from `apps/web/src/look.tsx`, never `/mark.svg`.
+- Images: the browser redraws them as a 512 px PNG (an SVG becomes pixels, a photo loses its location). The core checks again by content:
+  PNG, JPEG, WebP or GIF, 2 MB, 2048 px a side, never SVG. The logo and name can be seen without signing in, like the manifest; the picture can't.
+- Still says Oriel, on purpose: commands, paths, updates, the guide, the installed app's name, and the desktop app's menu bar.
+- Under the message box are two menus (`ChipMenu` in `apps/web/src/chip-menu.tsx`): folder and model. `/api/folders` lists folders for the
+  owner at this machine only, and `POST /api/chats` still decides what may be opened (`checkFolder`).
+- `/api/models` has `contextTokens` and `thinks`. `thinks` comes from the last five replies (`thinking.ts`), as Oriel sends no thinking setting.
+- Panels don't explain who sees what. That is in the guide, under "Where does Oriel keep my things?".
+- The desktop window's title follows the page's.
+- Branch `oriel-harness-features` also changes `chat.ts`, `main.ts` and `server.ts`, in other lines.
+
 ### 2026-12-27 · Claude · Proof before a chat's changes are applied
 
 - `packages/core/src/proof.ts`: a check's result is kept with git's hash of the files it ran on, in the saved chat (`checked`).

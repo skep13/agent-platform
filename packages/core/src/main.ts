@@ -28,6 +28,8 @@ import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
 import { annexTools } from "./annex-tools.js";
 import { guideRoutes, guideTool } from "./guide-tool.js";
+import { Look } from "./look.js";
+import { ThinkingSeen } from "./thinking.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type TaskOptions } from "./tasks.js";
 import { Alerts } from "./alerts.js";
@@ -177,6 +179,8 @@ console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth
 
 const instance = loadInstanceId(config.dataDir);
 const annexHome = join(homedir(), ".annex");
+const thinking = new ThinkingSeen();
+const look = new Look(annexHome, config.brand.name);
 const previews = new PreviewStore(previewsFolder(annexHome));
 const jobProfiles = join(config.dataDir, "job-browsers");
 clearProfiles(jobProfiles);
@@ -235,15 +239,18 @@ const annex = new AnnexNetwork(annexHome);
 const chats = agent
   ? new ChatService({
       registry,
-      name: config.brand.name,
-      turn: chatTurn,
+      // Read with every message, so a new name counts at once, also in chats that are open.
+      get name() {
+        return look.name;
+      },
+      turn: thinking.watch(chatTurn),
       home: annexHome,
       sandboxDir: agent.sandboxDir,
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
       startRun: (given) => runs.start(given),
       // Annex is other people's machines: not for local-only work, and not while the owner is away.
-      extraTools: (view, unattended) => [...(mcp?.tools ?? []), ...(unattended ? [] : [guideTool(config.brand.name)]), ...(unattended || view.level === "local-only" ? [] : annexTools(annex))],
+      extraTools: (view, unattended) => [...(mcp?.tools ?? []), ...(unattended ? [] : [guideTool(look.name)]), ...(unattended || view.level === "local-only" ? [] : annexTools(annex))],
       tokenTools: () => mcp?.tokenTools ?? [],
       browser: new Browser(join(annexHome, "browser")),
       browserForTokens: config.browser.tokens,
@@ -257,7 +264,7 @@ const chats = agent
       secrets,
     })
   : undefined;
-const assistant = chats ? createAssistant(chats, annexHome) : undefined;
+const assistant = chats ? createAssistant(chats, annexHome, undefined, undefined, undefined, () => look.name) : undefined;
 const scheduler: Scheduler | undefined = assistant?.scheduler;
 scheduler?.useCreatorCheck(creatorCheck({ stampOf: (name) => auth?.itemStampOfName(name), granted: (name, project) => projects.granted({ kind: "named", name }, project) }));
 const connectorController = new AbortController();
@@ -354,12 +361,14 @@ closeParts = () => {
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
   pairing,
+  look,
+  thinking,
   ...(webhook ? { webhook } : {}),
   mounts: [guideRoutes(), updateRoutes(updates), providerRoutes({ providers: config.providers, registry, book: providerBook }), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: async () => [...cloudDoctorChecks(config.providers, registry.providers()), ...(await opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }))],
 });
 openApp!(app);
-console.log(banner({ name: config.brand.name, version: VERSION, url: `http://${config.server.host}:${port}`, providers: registry.providers(), slots }));
+console.log(banner({ name: look.name, art: look.art(), version: VERSION, url: `http://${config.server.host}:${port}`, providers: registry.providers(), slots }));
 // One plain line a program that started the core (the desktop app) can wait for.
 if (startedByApp) console.log(`annex-ready ${pageUrl(config.server.host, port)}`);
 process.off("uncaughtException", endFailedStart);

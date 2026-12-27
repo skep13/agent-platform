@@ -143,10 +143,10 @@ describe("service worker", () => {
     worker.fire("push", { data: { json: () => { throw new SyntaxError("not json"); } }, waitUntil });
     worker.fire("push", { data: null, waitUntil });
     expect(worker.showNotification.mock.calls).toEqual([
-      ["Approval requested", { icon: "/icon-192.png", tag: "task-one:Approval requested", data: { taskId: "task-one" } }],
-      ["New activity", { icon: "/icon-192.png", tag: "activity", data: {} }],
-      ["New activity", { icon: "/icon-192.png", tag: "activity", data: {} }],
-      ["New activity", { icon: "/icon-192.png", tag: "activity", data: {} }],
+      ["Approval requested", { icon: "/look/logo", tag: "task-one:Approval requested", data: { taskId: "task-one" } }],
+      ["New activity", { icon: "/look/logo", tag: "activity", data: {} }],
+      ["New activity", { icon: "/look/logo", tag: "activity", data: {} }],
+      ["New activity", { icon: "/look/logo", tag: "activity", data: {} }],
     ]);
   });
 

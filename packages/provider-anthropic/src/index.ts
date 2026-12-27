@@ -405,7 +405,8 @@ function readTurn(where: string, message: Anthropic.Message, fingerprint: string
     throw new Error(`${where}: the reply reached max_tokens while writing a tool call, so the call is incomplete and was not passed on.`);
   }
   const usage = usageOf(message);
-  return { content, toolCalls, ...(usage ? { usage } : {}) };
+  const thought = message.content.some((block) => block.type === "thinking" || block.type === "redacted_thinking");
+  return { content, toolCalls, ...(usage ? { usage } : {}), ...(thought ? { thought } : {}) };
 }
 
 export const adapter = {

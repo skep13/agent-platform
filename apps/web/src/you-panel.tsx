@@ -30,7 +30,6 @@ export function YouPanel({ fail, saved }: { fail: Fail; saved: (you: You) => voi
       {field("callMe", "What should it call you?", "Sam")}
       {field("work", "What do you do?", "Student, learning Python", "So answers are pitched right.")}
       {field("style", "How should it answer?", "Keep it short. Explain any technical words.", "It follows this in every chat.")}
-      <p className="dim">Kept on this computer. It is sent with your chats to the model that answers them, so leave out anything you wouldn't tell that model.</p>
       <div className="actions">
         <button className="primary" disabled={state !== "changed"}>{state === "saved" ? "Saved" : "Save"}</button>
       </div>

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Auth } from "../src/auth.js";
 import { normalizeConfig } from "../src/config.js";
 import { CODE_MINUTES, freePhoneName, isHomeAddress, MAX_WRONG_CODES, PairingCodes, phoneAddresses } from "../src/pairing.js";
@@ -125,7 +125,7 @@ describe("a one-time code", () => {
     const { code } = codes.make("phone");
     clock.now = CODE_MINUTES * 60_000 - 1;
     expect(new PairingCodes(() => clock.now).redeem(code)).toBeNull();
-    expect(codes.redeem(code)).toBe("phone");
+    expect(codes.redeem(code)).toEqual({ name: "phone", browser: false });
     const late = codes.make("phone").code;
     clock.now += CODE_MINUTES * 60_000;
     expect(codes.redeem(late)).toBeNull();
@@ -148,7 +148,7 @@ describe("a one-time code", () => {
     const codes = new PairingCodes();
     const { code } = codes.make("phone");
     for (let tries = 1; tries < MAX_WRONG_CODES; tries++) expect(codes.redeem(WRONG)).toBeNull();
-    expect(codes.redeem(code)).toBe("phone");
+    expect(codes.redeem(code)).toEqual({ name: "phone", browser: false });
     const second = codes.make("phone").code;
     for (let tries = 0; tries < MAX_WRONG_CODES; tries++) codes.redeem(WRONG);
     expect(codes.redeem(second)).toBeNull();
@@ -159,7 +159,7 @@ describe("a one-time code", () => {
     const first = codes.make("phone").code;
     const second = codes.make("tablet").code;
     expect(codes.redeem(first)).toBeNull();
-    expect(codes.redeem(second)).toBe("tablet");
+    expect(codes.redeem(second)).toEqual({ name: "tablet", browser: false });
   });
 });
 
@@ -194,5 +194,86 @@ describe("the QR code", () => {
   it("refuses more text than it can hold", () => {
     expect(qrRows("x".repeat(213))).toHaveLength(57);
     expect(() => qrRows("x".repeat(214))).toThrow(/too many/);
+  });
+});
+
+describe("pairing a phone's browser", () => {
+  async function paired() {
+    const s = await setup();
+    const made = await s.post("/api/pairing", { browser: true }, s.owner);
+    const used = await s.post("/api/pair", { code: made.json.code }, "", { "x-forwarded-proto": "https" });
+    const set = used.headers.get("set-cookie") ?? "";
+    const cookie = set.split(";")[0]!;
+    const as = (method: string, path: string, body?: unknown, given = cookie) =>
+      s.app.request(`${LOCAL}${path}`, { method, headers: { cookie: given, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { ...s, made, used, set, cookie, secret: cookie.split("=")[1]!, as };
+  }
+
+  it("gives the owner's access in a cookie, and shows the secret and the owner token to no one", async () => {
+    const { made, used, set, secret, owner, as, post, auth, info, dataDir } = await paired();
+    expect(made.json.link).toBe(`https://${PUBLIC_NAME}/#pair=${made.json.code}`);
+    expect(made.json.qr).toEqual(qrRows(made.json.link));
+    expect(JSON.stringify(made.json)).not.toContain(owner);
+    expect(used.json).toEqual({ name: "phone" });
+    for (const part of ["annex_device=", "HttpOnly", "Secure", "SameSite=Strict", "Path=/"]) expect(set).toContain(part);
+    expect(secret).not.toBe(owner);
+    expect(readFileSync(join(dataDir, "tokens.json"), "utf8")).not.toContain(secret);
+    expect((await as("GET", "/api/evals")).status).not.toBe(403);
+    expect(auth!.devicePrincipal(secret)).toEqual({ kind: "owner", device: "phone" });
+    expect(await info(secret)).toBe(401); // a cookie only, never a token
+    expect((await post("/api/login", { token: secret })).status).toBe(401);
+  });
+
+  it("works after the core restarts", async () => {
+    const { secret, dataDir } = await paired();
+    expect(new Auth(dataDir).devicePrincipal(secret)).toEqual({ kind: "owner", device: "phone" });
+  });
+
+  it("refuses a used, ended or wrong code, and sets no cookie", async () => {
+    const { made, post } = await paired();
+    const again = await post("/api/pair", { code: made.json.code });
+    expect([again.status, again.headers.get("set-cookie")]).toEqual([403, null]);
+    let now = 0;
+    const codes = new PairingCodes(() => now);
+    const { code } = codes.make("phone", true);
+    now = CODE_MINUTES * 60_000;
+    expect(codes.redeem(code)).toBeNull();
+    expect(codes.redeem(WRONG)).toBeNull();
+  });
+
+  it("can't let others in or take them out", async () => {
+    const { as, auth } = await paired();
+    auth!.createToken("laptop");
+    for (const [method, path, body] of [["GET", "/api/pairing"], ["POST", "/api/pairing", { browser: true }], ["GET", "/api/tokens"], ["POST", "/api/tokens", { name: "x" }], ["DELETE", "/api/tokens/laptop"], ["POST", "/api/server/allowed-hosts", { host: "a.example.com" }]] as const)
+      expect((await as(method, path, body)).status, `${method} ${path}`).toBe(403);
+    expect(auth!.listTokens()).toHaveLength(1);
+  });
+
+  it("is out at once when removed at the computer, also from what it had open", async () => {
+    const { app, owner, as, auth } = await paired();
+    const listed = await app.request(`${LOCAL}/api/tokens`, { headers: { authorization: `Bearer ${owner}` } });
+    expect(await listed.json()).toMatchObject({ tokens: [], devices: [{ name: "phone" }] });
+    const open = (await as("GET", "/api/events")).body!.getReader();
+    await open.read();
+    expect((await app.request(`${LOCAL}/api/tokens/phone`, { method: "DELETE", headers: { authorization: `Bearer ${owner}` } })).status).toBe(200);
+    for (;;) if ((await open.read()).done) break;
+    expect((await as("GET", "/api/info")).status).toBe(401);
+    expect(auth!.listDevices()).toEqual([]);
+  });
+
+  it("is unpaired by signing out on it, and by a year passing", async () => {
+    const one = await paired();
+    expect((await one.as("POST", "/api/logout")).status).toBe(200);
+    expect(one.auth!.listDevices()).toEqual([]);
+    const two = await paired();
+    vi.setSystemTime(Date.now() + 366 * 24 * 60 * 60 * 1000);
+    expect(two.auth!.devicePrincipal(two.secret)).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("refuses another site's page using the cookie", async () => {
+    const { app, cookie } = await paired();
+    const res = await app.request(`${LOCAL}/api/logout`, { method: "POST", headers: { cookie, origin: "https://evil.example" } });
+    expect(res.status).toBe(403);
   });
 });
