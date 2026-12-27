@@ -72,8 +72,8 @@ describe("reading the web in Auto", () => {
 });
 
 describe("an answer that says the work isn't finished", () => {
-  it.each(["I didn’t finish the aggregation, so top.csv is incomplete.", "`/items` still needs a final check after the path fix.", "The CSV currently has placeholder totals.", "The tests are untested so far; the report remains unfinished."])("is seen: %s", (t) => expect(saysUnfinished(t)).toBe(true));
-  it.each(["Done. All 12 tests pass.", "There is no 2024 invoice, so I did not write a total.", "I haven't finished the push: the owner did not approve it.", "The release is not complete: you need to sign in first.", "It still works as before."])("is not seen in: %s", (t) => expect(saysUnfinished(t)).toBe(false));
+  it.each(["I didn’t finish the aggregation, so top.csv is incomplete.", "`/items` still needs a final check after the path fix.", "The CSV currently has placeholder totals.", "Added the function.\n\nI didn’t run tests.", "I haven't checked the result.", "The tests are untested so far; the report remains unfinished."])("is seen: %s", (t) => expect(saysUnfinished(t)).toBe(true));
+  it.each(["Done. All 12 tests pass.", "There is no 2024 invoice, so I did not write a total.", "I haven't finished the push: the owner did not approve it.", "The release is not complete: you need to sign in first.", "It still works as before.", "The page didn't add anything new."])("is not seen in: %s", (t) => expect(saysUnfinished(t)).toBe(false));
 });
 
 describe("a chat in Auto", () => {

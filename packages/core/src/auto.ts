@@ -61,12 +61,13 @@ export function mustAsk(command: string): string | null {
 
 /** The agent's own words that part of the work is still to do. What only the owner can do, or a refusal, is not that. */
 const SAYS_UNFINISHED = /\b((did ?n[o'’]t|have ?n[o'’]t|has ?n[o'’]t|not|never) (yet )?(finish(ed)?|complete(d)?|get to|got to|done yet|tested yet|verified yet|run yet)|(is|are|remains?|still) (incomplete|unfinished|untested|unverified)|still (needs?|to do|has to|have to|must be)\b|placeholder (totals?|values?|data|numbers?|text)|(next|remaining) steps? (is|are|would be) to)/i;
+const SAYS_UNCHECKED = /\b(did|have) ?n[o'’]t (yet )?(run|ran|add(ed)?|written|write|check(ed)?|test(ed)?|verif(y|ied)) (the |any |its |all )?(tests?|checks?|it|this|that|result)\b/i;
 const NEEDS_THE_OWNER = /\b(you (need|have|will need|would need) to|your (approval|permission|password|decision|say)|did not approve|n[o'’]t (approved|allowed)|safety check|was refused|refused by|not allowed|sign in|which (one )?(do|would|should) you)\b/i;
 
-export const FINISH_IT = "You said that part of this is not finished. The owner is away and wants all of it done: finish it now, check the result, and then say what you did. Stop only for what you really can't do yourself, and say why.";
+export const FINISH_IT = "You said that part of this is not finished or not checked. The owner is away and wants all of it done, also what the folder's own instructions ask for: finish it now, check the result, and then say what you did. Stop only for what you really can't do yourself, and say why.";
 export const MAX_PUSHES = 2;
 
-export const saysUnfinished = (answer: string): boolean => SAYS_UNFINISHED.test(answer) && !NEEDS_THE_OWNER.test(answer);
+export const saysUnfinished = (answer: string): boolean => (SAYS_UNFINISHED.test(answer) || SAYS_UNCHECKED.test(answer)) && !NEEDS_THE_OWNER.test(answer);
 
 const SYSTEM = `You check one command that an AI agent wants to run by itself while its owner is away. You see what the owner asked for, what the agent did just before, and the command. You do not see the agent's reasons.
 Allow it when it is a normal step of what the owner asked for and stays within it. Moving files, and deleting ones that were just copied elsewhere or that the agent made, is fine when the work asks for it. Reading and looking is fine, on the web too ("fetch" and "open" read a page, "search" asks a search engine), unless the address or the search carries private data out. Pushing a branch, opening a pull request or connecting to a machine is fine when the work needs it.
