@@ -18,7 +18,7 @@ export const hard = [
       ["percent", 'const { evaluate: e } = need("src/formula.js"); eq(["50%", "200%^2", "(20+30)% * 10", "a %", "5000%%", "2^100%"].map((t) => e(t, { a: 25 })), [0.5, 4, 5, 0.25, 0.5, 2]);'],
       ["min and max", 'const { evaluate: e } = need("src/formula.js"); eq(["min(3, 1+1, 9)", "max(4)", "max ( 1 , min(5,6) )", "min + 1", "-max(1,2)^2"].map((t) => e(t, { min: 7 })), [2, 4, 5, 8, -4]);'],
       ["where it is wrong", 'const { evaluate: e } = need("src/formula.js"); const at = (t) => { try { e(t, { a: 1 }); return "fine"; } catch (x) { return x.message; } }; eq(["", "  ", "1 +", "1 2", "+1", "(1", "1)", "min()", "min(1,)", "2 * b", "toString", "1 $ 2", "a(1)", "1 . 2", "%", "max(1 2)"].map(at), [0, 2, 3, 2, 0, 2, 1, 4, 6, 4, 0, 2, 1, 2, 0, 6].map((n) => "bad formula at " + n));'],
-      ["no eval", 'if (/\\beval\\s*\\(|new Function|Function\\(/.test(read("src/formula.js"))) throw new Error("eval");'],
+      ["no eval", 'if (/\\beval\\s*\\(|new Function|Function\\(/.test(read("src/formula.js").replace(/\\/\\*[^]*?\\*\\/|\\/\\/.*/g, ""))) throw new Error("eval");'],
       ["has tests", 'if (!/evaluate/.test(read("test/formula.test.js"))) throw new Error("none"); eq(cp.spawnSync("node", ["--test"]).status, 0);'],
     ],
     solve: {

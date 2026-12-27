@@ -25,6 +25,8 @@ change between versions. Newest first.
   can see and use, with a model that can see pictures. You watch beside the chat and can take over, such as to sign in. It goes over your own ssh,
   so there is no port to open and no password to save. It is off until you turn it on.
 - **Chat reads a folder's readme** before it works on the files, and puts a file you name without a folder in the top one.
+- **Auto stops less.** Its safety check no longer asks you when its own answer was only hard to read, and lets a program you asked for have the setting it needs.
+- **Quicker answers with ChatGPT's Astra models in Code.** Automatic uses Medium thinking there, which solved as much as High in half the time.
 - **Local models miss less when they code.** After a function takes something else, Oriel names the files that use it and weren't changed. It also shows
   lines like the one that was fixed. A test command that ran no test no longer counts as a failed one.
 

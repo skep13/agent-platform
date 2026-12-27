@@ -61,4 +61,17 @@ describe("what a turn did to a folder", () => {
     expect(read.ask() ?? "").not.toContain("You have not read");
     expect(make("read_file README.md").hint()).toBe("");
   });
+
+  it("names an address that stands in nothing it read", () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-made-"));
+    writeFileSync(join(root, "a.txt"), "Ann <Ann.Lee@Example.com>\n");
+    const made = new MadeFiles(root, "Add bob@example.com too");
+    made.note({ tool: "run_command", args: { command: "query" }, call: "", ok: true, output: "cara@example.com" } as never);
+    const write = (text: string) => writeFileSync(join(root, "all.csv"), text);
+    write("ann.lee@example.com\nbob@example.com\ncara@example.com\n");
+    expect(made.ask()).not.toContain("letter by letter");
+    write("ann@example.com\nbob@example.com\n");
+    made.note({ tool: "read_file", args: { path: "all.csv" }, call: "", ok: true, output: "ann@example.com" } as never);
+    expect(made.ask()).toContain("given or read: ann@example.com (all.csv).");
+  });
 });
