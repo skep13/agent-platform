@@ -91,6 +91,7 @@ export type ChatEvent =
 
 /** Long enough to be left alone for hours. The context is summarised on the way. */
 const AUTO_TURNS = 400;
+const DOES_SOMETHING = new Set(["run_command", "write_file", "edit_file"]);
 const AUTO_COMMAND_MS = 20 * 60_000;
 
 const MAY = {
@@ -206,6 +207,8 @@ interface Live {
   id: string;
   /** Its commands that are still running. */
   background?: Background;
+  /** What Auto's check said about the last command it refused. */
+  whyRefused?: string;
   /** When it was last saved: chat lists put the newest first, and `--continue` takes it. */
   updated?: string;
   sandbox: Sandbox;
@@ -864,13 +867,15 @@ export class ChatService {
     const auto = l.auto === true && l.mode === "build" && !byToken && !l.unattended;
     const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
     const turn = this.guard.turnFn(this.deps.turn, () => this.jobOf(l, job.by));
-    const reviewer: Reviewer | undefined = auto ? { provider, model: model.name, turn, said: () => l.ownerTurns.map((t) => t.text), signal } : undefined;
+    const did: string[] = [];
+    delete l.whyRefused;
+    const reviewer: Reviewer | undefined = auto ? { provider, model: model.name, turn, said: () => l.ownerTurns.map((t) => t.text), did: () => did, signal } : undefined;
     const onStep = (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) });
     const explore = exploreTool({ provider, model: model.name, turn, contextTokens: profile.contextTokens, temperature: profile.temperature, onStep });
     // Pages read here become a report's sources; the fetch tool itself is unchanged.
     // Only for commands on this computer that someone watches: those of a job live and end with its sandbox.
     const background = l.mode === "build" && !l.unattended && !byToken ? (l.background ??= new Background()) : undefined;
-    const reading = defaultTools().map((t) => (t.spec.name === "web_fetch" ? this.recordingFetches(l, t) : t.spec.name === "run_command" && background ? createRunCommand({ background }) : t));
+    const reading = defaultTools().map((t) => (t.spec.name === "web_fetch" ? this.recordingFetches(l, t) : t.spec.name === "run_command" && background ? createRunCommand({ background, whyNot: () => l.whyRefused }) : t));
     const kind = this.kindOf(l);
     const leftovers = kind === "code" && l.mode === "build" ? new Leftovers() : undefined;
     const all: Tool[] = [...(leftovers ? reading.map((t) => leftovers.watch(t)) : reading), ...(kind === "code" ? [explore] : []), todoTool, ...(background ? [checkCommandTool(background)] : []), ...mcpTools];
@@ -912,7 +917,10 @@ export class ChatService {
         container,
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
-        onStep,
+        onStep: (s) => {
+          if (DOES_SOMETHING.has(s.tool ?? "")) did.push(`${s.tool === "run_command" ? this.hide(String(s.args?.command ?? s.call)) : s.call} (${s.ok ? "worked" : "failed"})`);
+          onStep(s);
+        },
         takeNotes: () => {
           const notes = this.takeNotes(l);
           read.push(...notes);
@@ -1043,8 +1051,10 @@ export class ChatService {
     if (reviewer && (req.program || isWebRequest(req.command))) {
       const { answer, why } = await decide(req.command, reviewer);
       if (l.abort?.signal.aborted) return false;
+      delete l.whyRefused;
       if (answer === "run") return true;
       if (answer === "refuse") {
+        l.whyRefused = why;
         this.emit(l, { type: "notice", text: `Auto didn't run \`${this.hide(req.command)}\`. ${why}`.trim() });
         return false;
       }

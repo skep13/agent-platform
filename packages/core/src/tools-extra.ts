@@ -10,6 +10,7 @@ import { clip, fail, HIDDEN_DIRS, int, ok, resolveInside, str, TOOLS, type Tool,
 const MAX_MATCHES = 100;
 const MAX_FILES = 5_000;
 const MAX_FILE_BYTES = 1_000_000;
+const MAX_ONE_FILE_BYTES = 20_000_000;
 const LINE_CHARS = 300;
 
 /** Every file under a folder, depth first, skipping .git and node_modules. */
@@ -58,7 +59,7 @@ const searchText: Tool = {
       type: "object",
       properties: {
         pattern: { type: "string", description: "A JavaScript regular expression." },
-        path: { type: "string", description: "Folder to search, relative to the project root. Default \".\"" },
+        path: { type: "string", description: "Folder or file to search, relative to the project root. Default \".\"" },
         glob: { type: "string", description: "Only files matching this glob, such as \"**/*.ts\"." },
         ignore_case: { type: "boolean" },
       },
@@ -76,16 +77,20 @@ const searchText: Tool = {
       return fail(`That is not a valid regular expression: ${e instanceof Error ? e.message : String(e)}`);
     }
     const base = resolveInside(ctx.root, str(args, "path", false) || ".");
-    if (!statSync(base).isDirectory()) return fail("path must be a folder.");
+    const isFolder = statSync(base).isDirectory();
     const glob = str(args, "glob", false);
     const globRe = glob ? globToRegExp(glob.includes("/") ? glob : `**/${glob}`) : null;
     const hits: string[] = [];
     let filesSearched = 0;
     const realRoot = realpathSync(ctx.root);
-    for (const file of walk(base, realRoot)) {
+    const tooBig: string[] = [];
+    for (const file of isFolder ? walk(base, realRoot) : [realpathSync(base)]) {
       const rel = relative(realRoot, file).split("\\").join("/");
-      if (globRe && !globRe.test(rel)) continue;
-      if (statSync(file).size > MAX_FILE_BYTES) continue;
+      if (isFolder && globRe && !globRe.test(rel)) continue;
+      if (statSync(file).size > (isFolder ? MAX_FILE_BYTES : MAX_ONE_FILE_BYTES)) {
+        tooBig.push(rel);
+        continue;
+      }
       const read = readFileSync(file, "utf8");
       if (read.includes("\0")) continue;
       const text = ctx.hide?.(read) ?? read;
@@ -96,8 +101,9 @@ const searchText: Tool = {
       }
       if (hits.length >= MAX_MATCHES) break;
     }
-    if (!hits.length) return ok(`No matches in ${filesSearched} files.`);
-    return ok(hits.join("\n") + (hits.length >= MAX_MATCHES ? `\n[stopped at ${MAX_MATCHES} matches; narrow the search]` : ""));
+    const skipped = tooBig.length ? `\n[not searched, too big: ${clip(tooBig.join(", "), 300)}. Search one by giving it as path, or use grep]` : "";
+    if (!hits.length) return ok(`No matches in ${filesSearched} ${filesSearched === 1 ? "file" : "files"}.${skipped}`);
+    return ok(hits.join("\n") + (hits.length >= MAX_MATCHES ? `\n[stopped at ${MAX_MATCHES} matches; narrow the search]` : "") + skipped);
   },
 };
 

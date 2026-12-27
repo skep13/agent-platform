@@ -114,6 +114,13 @@ describe("a chat in Auto", () => {
     expect(asked).toBe(0);
     expect(notices.join()).toContain("Auto didn't run `date`. Not asked for.");
     expect(steps[0]?.ok).toBe(false);
+    expect(steps[0]?.output).toMatch(/safety check did not allow "date"\. Not asked for\./);
+  });
+
+  it("shows the check what was done before, without what it printed", async () => {
+    const { reviews } = await chat([run("cat a.txt"), run("cp a.txt b.txt"), run("rm a.txt")], '{"allow": true, "why": ""}', "auto");
+    expect(reviews[0]).toContain("- cat a.txt (worked)");
+    expect(reviews[1]).toMatch(/- cat a\.txt \(worked\)\n- cp a\.txt b\.txt \(worked\)\n\nThe command:\nrm a\.txt$/);
   });
 
   it("still asks about what can't be undone, and asks about everything in Allow", async () => {
