@@ -297,7 +297,7 @@ Type `/` to see every command. The ones you'll use most:
 
 - `/plan` makes the chat read only, and `/build` allows edits again.
 - `/model` changes the model.
-- `/diff`, `/apply`, `/undo` and `/discard` deal with changes.
+- `/diff`, `/apply`, `/undo` and `/discard` deal with changes. These, `/plan` and `/build` show in Code, not in a chat that can only read.
 - `/memory`, `/skills` and `/schedule` open those panels.
 - `/learn` offers to keep what you just did as a skill.
 - `/job` hands the work to a job that carries on without you.

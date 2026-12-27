@@ -42,6 +42,12 @@ Oriel is pre-1.0 and changing fast: expect breaking changes to config, the HTTP 
 - **Owner token:** one owner per install. Every API call needs the owner
   token the core makes on first start (or a named token from `annex token
   new`), and the web UI asks for it once.
+- **Chat and Code:** a switch in the web UI. Chat is for questions and shared
+  files. Code is for a project, with its sessions listed together and
+  instructions made for programming. When the model changes a line, Oriel looks
+  for the same line in the project's other files and asks about them once
+  before the model may finish. `scripts/coding-bench` measures how well a model
+  codes this way.
 - **Chat in the browser:** the web UI opens on a chat page with saved chats
   and history, step-by-step tool output, slash commands, a models panel, a
   changes panel and a shared-files panel. Chats that edit code work in their

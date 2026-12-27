@@ -30,7 +30,7 @@ import {
 import { youPrompt } from "./you.js";
 import { aboutOwnerPrompt, asTyped, knowledgePrompt, knowledgeTools, learnRequest, type ProjectMemory } from "./knowledge.js";
 import type { ChatFilter } from "./chat-search.js";
-import { chatOnSharedFolder, opensOnSharedFolder } from "./shared-folder.js";
+import { chatOnSharedFolder, isSharedFolder, opensOnSharedFolder } from "./shared-folder.js";
 import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
 import type { Browser } from "./browser.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
@@ -691,7 +691,7 @@ export class ChatService {
     const reading = defaultTools().map((t) => (t.spec.name === "web_fetch" ? this.recordingFetches(l, t) : t));
     const kind = this.kindOf(l);
     const leftovers = kind === "code" && l.mode === "build" ? new Leftovers() : undefined;
-    const all: Tool[] = [...(leftovers ? reading.map((t) => leftovers.watch(t)) : reading), explore, todoTool, ...mcpTools];
+    const all: Tool[] = [...(leftovers ? reading.map((t) => leftovers.watch(t)) : reading), ...(kind === "code" ? [explore] : []), todoTool, ...mcpTools];
     const previewing = this.deps.previews ? [createPreviewTool(this.deps.previews, l.id, () => this.rootOf(l), () => l.fetched, (preview) => this.emit(l, { type: "preview", preview }), () => this.levelOf(l) === "local-only")] : [];
     const level = this.levelOf(l);
     const view = this.guard.viewFor(level, l.providers);
@@ -718,7 +718,7 @@ export class ChatService {
         turn,
         task: expanded,
         root: this.rootOf(l),
-        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name, kind)}${previewing.length ? PREVIEW_NOTE : ""}`,
+        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name, kind)}${previewing.length && (kind === "code" || l.mode === "build") ? PREVIEW_NOTE : ""}`,
         ...(known ? { notes: { text: known, level } } : {}),
         history: l.history,
         tools,
@@ -794,7 +794,7 @@ export class ChatService {
   }
 
   private kindOf(l: Live): ChatKind {
-    return chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo) ? "chat" : "code";
+    return isSharedFolder(l.sandbox.repo) ? "chat" : "code";
   }
 
   private mayHandOff(l: Live, actor: string): boolean {

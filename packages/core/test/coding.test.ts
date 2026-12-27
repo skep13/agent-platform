@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { chatSystemPrompt } from "../src/chat.js";
 import { ChatService } from "../src/chat-service.js";
 import { Leftovers } from "../src/coding.js";
 import { normalizeConfig } from "../src/config.js";
@@ -12,6 +13,8 @@ import { Registry } from "../src/registry.js";
 const BUG = "  const start = (page - 1) * size - 1;";
 const FIXED = "  const start = (page - 1) * size;";
 const list = (name: string, line = BUG) => `function ${name}(all, page, size) {\n${line}\n  return all.slice(start, start + size);\n}\nmodule.exports = { ${name} };\n`;
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd });
 
 function folder(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "annex-coding-"));
@@ -49,7 +52,6 @@ describe("the same line left in other files", () => {
 describe("a chat on a project", () => {
   const call = (name: string, args: Record<string, unknown>): Turn => ({ content: "", toolCalls: [{ id: name, name, arguments: JSON.stringify(args) }] });
   const say = (content: string): Turn => ({ content, toolCalls: [] });
-  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd });
 
   async function chat(replies: Turn[]) {
     const dir = folder({ "users.js": list("users"), "orders.js": list("orders") });
@@ -92,5 +94,52 @@ describe("a chat on a project", () => {
   it("gets the instructions for code", async () => {
     const { seen } = await chat([say("Hello.")]);
     expect(String(seen[0]![0]!.content)).toContain("Fix the cause");
+  });
+});
+
+describe("an everyday chat", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("has its own instructions, and says whether it can change the shared files", () => {
+    const dir = folder({ "notes.md": "Basil: indoors until May." });
+    const reading = chatSystemPrompt("plan", dir, false, "Wren", "chat");
+    expect(reading).toContain("You are Wren, the owner's personal agent");
+    expect(reading).toContain("not change them");
+    expect(reading).toContain("notes.md");
+    expect(reading).not.toMatch(/engineer|PLAN MODE|Project files/);
+    expect(chatSystemPrompt("build", dir, false, "Wren", "chat")).toContain("You can change the shared files");
+    expect(chatSystemPrompt("plan", dir, true, "Wren", "code")).toMatch(/engineer[^]*PLAN MODE/);
+  });
+
+  /** The names of the tools a chat in this folder is offered. */
+  async function offered(dir: string): Promise<string[]> {
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "start");
+    let names: string[] = [];
+    const turn: TurnFn = async (req) => {
+      names = (req.tools ?? []).map((t) => t.name);
+      return { content: "Until May.", toolCalls: [] };
+    };
+    const home = mkdtempSync(join(tmpdir(), "annex-chat-home-"));
+    const registry = new Registry(normalizeConfig({ providers: [{ id: "home", baseUrl: "http://home.test/v1" }], models: { "home/coder": { roles: ["worker"], skills: ["code"], score: 0.9 } } }), async () => ["coder"]);
+    await registry.refresh();
+    const chats = new ChatService({ registry, turn, home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => dir });
+    const { id } = await chats.create({ repo: dir });
+    await chats.ask(id, "how long does basil stay indoors?");
+    return names;
+  }
+
+  it("is not given the helper that reads code, but a project kept in the shared folder is", async () => {
+    const shared = folder({ "notes.md": "Basil: indoors until May." });
+    vi.stubEnv("ANNEX_DROP_DIR", shared);
+    const project = join(shared, "shop");
+    mkdirSync(project);
+    writeFileSync(join(project, "users.js"), list("users"));
+    const inProject = await offered(project);
+    const inChat = await offered(shared);
+    expect(inChat).toEqual(expect.arrayContaining(["read_file", "web_search"]));
+    expect(inChat).not.toContain("explore");
+    expect(inProject).toContain("explore");
   });
 });

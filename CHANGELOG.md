@@ -11,6 +11,8 @@ change between versions. Newest first.
 
 - **Chat and Code are apart.** A switch at the top of the list turns between everyday chats and work on a project. Code lists its sessions by
   project and has instructions made for programming. Older chats are on the side that fits where they worked.
+- **Chat is lighter.** Its instructions are about half as long and no longer about programming, so an ordinary question gets an answer and not
+  a plan. Commands for changes, such as `/diff` and `/apply`, show only where there is something to change.
 - **The same mistake in other files.** When Oriel changes a line in Code, it looks for the same line in the rest of the project and has to deal
   with those places before it says it is done.
 - **Make it your own.** Give your agent a name, a picture and a logo under **Settings**, or with `/look` in a chat. They show in the app, the browser

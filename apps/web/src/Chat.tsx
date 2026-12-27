@@ -30,13 +30,15 @@ const pairingFailed = () => sessionStorage.getItem("pairing") === "failed";
 interface Command {
   name: string;
   hint: string;
+  /** Only does something where there is a copy to change: in Code, or a shared folder that is a repository. */
+  changes?: true;
   run: (arg: string) => void | Promise<void>;
 }
 
 const IDEAS = [
   ["Summarise my files", "Read the shared files and summarise what each one is."],
   ["Find a problem", "Look through the shared files and tell me about anything that looks wrong."],
-  ["Plan some work", "Read the project and propose a short plan before changing anything: "],
+  ["Look something up", "Search the web and tell me, with where it came from: "],
 ];
 
 const CODE_IDEAS = [
@@ -378,18 +380,18 @@ export function Chat() {
     await refresh().catch(fail);
   };
 
-  const commands: Command[] = [
+  const all: Command[] = [
     { name: "new", hint: "Start a new chat", run: blank },
-    { name: "code", hint: "New chat on the project", run: () => start(chosen || undefined).then(() => undefined, fail) },
-    { name: "plan", hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
-    { name: "build", hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
+    { name: "code", hint: "New session on the project", run: () => start(chosen || undefined).then(() => undefined, fail) },
+    { name: "plan", changes: true, hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
+    { name: "build", changes: true, hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
     { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
     { name: "folder", hint: "Open a folder to work in", run: browse },
     { name: "files", hint: "Show shared files", run: () => setPanel("files") },
-    { name: "diff", hint: "Review changes", run: () => setPanel("changes") },
-    { name: "apply", hint: "Merge the changes", run: apply },
-    { name: "undo", hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
-    { name: "discard", hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
+    { name: "diff", changes: true, hint: "Review changes", run: () => setPanel("changes") },
+    { name: "apply", changes: true, hint: "Merge the changes", run: apply },
+    { name: "undo", changes: true, hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
+    { name: "discard", changes: true, hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
     { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
     { name: "preview", hint: "Show what the agent made", run: () => setPanel("preview") },
     { name: "job", hint: "Hand this off to a queued job", run: (arg) => act("handoff", arg ? { request: arg } : {}, "Handed off to a job.") },
@@ -414,6 +416,9 @@ export function Chat() {
     { name: "help", hint: "How to use everything", run: () => void (location.hash = "help") },
     { name: "tasks", hint: "Task board", run: () => void (location.hash = "tasks") },
   ];
+
+  const canChange = open ? open.branch !== "" : side === "code";
+  const commands = all.filter((c) => canChange || !c.changes);
 
   const run = (c: Command, arg = "") => {
     setText("");
@@ -445,7 +450,7 @@ export function Chat() {
     if (typed) {
       const c = commands.find((x) => x.name === typed[1]);
       if (c) return run(c, typed[2]);
-      return setNotice(`No command /${typed[1]}. Type / to see them.`);
+      return setNotice(all.some((x) => x.name === typed[1]) ? `/${typed[1]} is for changes to a project. Turn to Code for that.` : `No command /${typed[1]}. Type / to see them.`);
     }
     if (sending.current) return; // a second Enter before the first is through would send it twice
     sending.current = true;
