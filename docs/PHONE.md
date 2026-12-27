@@ -4,8 +4,11 @@ This page is about the web app. The native app for Android and iPhone, which
 shows the same views and pairs with a code, is in [MOBILE.md](MOBILE.md).
 
 The core's own web app, installed to the home screen, is the phone client
-(see "Phone and remote access" in [DECISIONS.md](DECISIONS.md)). It has these
-views at `/#phone`:
+(see "Phone and remote access" in [DECISIONS.md](DECISIONS.md)). Chats are on
+the front page (`/`), as on a computer. A chat can be open on both at once: both
+follow it live, and either can type into it, stop it and answer what it asks.
+The chat list is fetched again every 15 seconds and when the page comes back
+into view. Tasks have these views at `/#phone`:
 
 - **Approvals**: every command waiting for an answer, across all running and
   queued tasks, with the command and the reason. Approve once or deny, with an
@@ -45,9 +48,31 @@ Use HTTPS. Browsers allow installing, the service worker and push only on
 HTTPS (or `localhost`), so `http://` to a Tailscale address shows the app but
 cannot install it or turn notifications on.
 
-Sign in with the owner token. A named token works too, but cannot turn on
-notifications or answer a question about a command that publishes. The
-session is the usual HttpOnly cookie; the app does not keep the token.
+## Connecting a phone
+
+**Settings**, **Phone** on the computer shows a QR code. It holds the address and a
+one-time code (`https://name/#pair=CODE`), never a token. The code ends after five
+minutes, one use or ten wrong tries. The part after `#` is not sent to the server,
+and the page takes it out of the address before it uses it. The code can also be typed
+on the sign-in page, which a home-screen app may need: it can have cookies of its own.
+
+The phone then holds a secret of its own in a cookie that scripts can't read
+(`annex_device`: HttpOnly, SameSite=Strict, and Secure over HTTPS). It lasts a year and
+through restarts; the core keeps only its hash, in `tokens.json`. A connected phone is
+the owner, so it can do what the owner can, except that it can't:
+
+- connect or remove phones, or make, list or end tokens
+- change `server.allowedHosts`, or open folders outside the list
+
+The secret works only as that cookie, not as a token. **Remove** in the same panel ends
+it at once, along with anything the phone has open. Signing out on the phone does too.
+
+`POST /api/pairing` with `{"browser": true}` makes such a code. Without it the code is for
+the native app and gives a named token, as before.
+
+The owner token and named tokens still work on the sign-in page. A named token cannot
+turn on notifications, answer a question about a command that publishes, or act on the
+owner's chats.
 
 ## Installing
 
@@ -122,6 +147,11 @@ How it works:
   (`https://localhost` without one).
 
 ## Tested and not tested
+
+Connecting: tests cover used, ended and wrong codes, a removed phone and its open
+connections, restarts, signing out and another site's page. It was tried with two
+browser windows on one computer, one at phone width. Not tried: a real phone, Tailscale
+Serve, a tunnel, or an iPhone's home-screen app. Chats don't send push notifications yet.
 
 Tested here: the encryption against the RFC example, the VAPID signature, the
 endpoint checks, the storage, the routes and their owner check, delivery to a

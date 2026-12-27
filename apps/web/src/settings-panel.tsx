@@ -46,8 +46,8 @@ export function Settings({ online, you, open, commands }: { online: number; you:
       </section>
       <section>
         <h2>Reach it from</h2>
-        <a href="#phone">{inside("keyboard", "Phone", "The same app, laid out for a phone")}</a>
-        {panel("phone", "phone", "Phone app", "Pair the Android or iPhone app with a code")}
+        {panel("phone", "phone", "Phone", "Chat from your phone")}
+        <a href="#phone">{inside("list", "Approvals and tasks", "Laid out for a phone")}</a>
         {panel("telegram", "hand", "Telegram", "Message it from anywhere")}
         {panel("discord", "hand", "Discord", "Approvals and results in a server")}
       </section>

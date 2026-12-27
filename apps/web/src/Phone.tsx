@@ -350,7 +350,7 @@ export function Phone() {
           <ApprovalsView approvals={approvals} reviews={reviews} answer={answer} />
         )}
       </main>
-      <footer className="phone-footer">{inPhoneApp() ? <ShareLinkOpener onError={showError} /> : <a href="#">Desktop view</a>}</footer>
+      <footer className="phone-footer">{inPhoneApp() ? <ShareLinkOpener onError={showError} /> : <a href="#">Chats</a>}</footer>
     </div>
   );
 }

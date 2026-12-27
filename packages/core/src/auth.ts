@@ -9,6 +9,8 @@ export const OWNER_TOKEN_FILE = "owner-token";
 export const TOKENS_FILE = "tokens.json";
 export const SESSION_COOKIE = "annex_session";
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
+export const DEVICE_COOKIE = "annex_device";
+export const DEVICE_SECONDS = 365 * 24 * 60 * 60;
 
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
@@ -22,7 +24,11 @@ export const MAX_SESSIONS_PER_TOKEN = 20;
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
 const SESSION_ENDED = "session-ended";
 
-export type Principal = { kind: "owner" } | { kind: "named"; name: string };
+/** `device` is set when the owner is on a phone they paired: the same rights, except over tokens and other phones. */
+export type Principal = { kind: "owner"; device?: string } | { kind: "named"; name: string };
+
+/** The name that ends this one's access when it is removed. */
+export const removableName = (p: Principal): string | undefined => (p.kind === "named" ? p.name : p.device);
 
 export interface TokenInfo {
   name: string;
@@ -35,6 +41,8 @@ export interface CreatedToken extends TokenInfo {
 
 interface StoredToken extends TokenInfo {
   hash: string;
+  /** A paired browser of the owner's. Its secret works only as that browser's cookie, never as a token. */
+  device?: true;
 }
 
 interface Session {
@@ -195,7 +203,7 @@ function parseStoredTokens(path: string): StoredToken[] {
       typeof entry.hash === "string" &&
       SHA256_HEX.test(entry.hash);
     if (!ok) throw bad("an entry has a bad name, hash or time");
-    return { name: entry.name!, createdAt: entry.createdAt!, hash: entry.hash! };
+    return { name: entry.name!, createdAt: entry.createdAt!, hash: entry.hash!, ...(entry.device === true ? { device: true as const } : {}) };
   });
 }
 
@@ -225,7 +233,7 @@ export class Auth {
   authenticate(secret: string): Principal | null {
     const digest = sha256(secret);
     let found: Principal | null = sameDigest(digest, this.ownerDigest) ? { kind: "owner" } : null;
-    for (const stored of this.tokens) {
+    for (const stored of this.tokens.filter((t) => !t.device)) {
       const matches = sameDigest(digest, Buffer.from(stored.hash, "hex"));
       if (matches && found === null) {
         found = { kind: "named", name: stored.name };
@@ -243,7 +251,7 @@ export class Auth {
   prove(nonce: string, claim: string, address: string, port: number): string | null {
     const claimed = Buffer.from(claim, "hex");
     const seal = (digest: Buffer, label: string) => createHmac("sha256", digest).update(`${label}\n${nonce}\n${address}\n${port}`).digest();
-    const known = [this.ownerDigest, ...this.tokens.map((t) => Buffer.from(t.hash, "hex"))].find((digest) => sameDigest(seal(digest, "claim"), claimed));
+    const known = [this.ownerDigest, ...this.tokens.filter((t) => !t.device).map((t) => Buffer.from(t.hash, "hex"))].find((digest) => sameDigest(seal(digest, "claim"), claimed));
     return known ? seal(known, "core").toString("hex") : null;
   }
 
@@ -257,7 +265,21 @@ export class Auth {
   }
 
   listTokens(): TokenInfo[] {
-    return this.tokens.map(({ name, createdAt }) => ({ name, createdAt }));
+    return this.tokens.filter((t) => !t.device).map(({ name, createdAt }) => ({ name, createdAt }));
+  }
+
+  /** The owner's paired phones. */
+  listDevices(): TokenInfo[] {
+    return this.tokens.filter((t) => t.device).map(({ name, createdAt }) => ({ name, createdAt }));
+  }
+
+  /** The owner, when the cookie is that of a phone still paired. */
+  devicePrincipal(secret: string | undefined): Principal | null {
+    if (!secret) return null;
+    const digest = sha256(secret);
+    const found = this.tokens.find((t) => t.device && sameDigest(digest, Buffer.from(t.hash, "hex")));
+    const fresh = found && Date.now() < Date.parse(found.createdAt) + DEVICE_SECONDS * 1000;
+    return fresh ? { kind: "owner", device: found.name } : null;
   }
 
   checkNewName(name: string): void {
@@ -272,10 +294,18 @@ export class Auth {
   }
 
   createToken(name: string): CreatedToken {
+    return this.keepNew(name, {});
+  }
+
+  createDevice(name: string): CreatedToken {
+    return this.keepNew(name, { device: true });
+  }
+
+  private keepNew(name: string, kind: Pick<StoredToken, "device">): CreatedToken {
     this.checkNewName(name);
     const token = newSecret();
     const createdAt = new Date().toISOString();
-    const next = [...this.tokens, { name, createdAt, hash: sha256(token).toString("hex") }];
+    const next = [...this.tokens, { name, createdAt, hash: sha256(token).toString("hex"), ...kind }];
     this.saveTokens(next);
     this.tokens = next;
     return { name, createdAt, token };

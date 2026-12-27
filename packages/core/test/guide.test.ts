@@ -30,7 +30,8 @@ describe("the guide", () => {
     ["make a tool for the shop", "how-do-i-publish-a-tool"],
     ["where do i download the finished files", "how-do-i-get-the-result"],
     ["stop asking for permission", "why-does-oriel-keep-asking-me"],
-    ["use it from telegram", "how-do-i-get-oriel-on-my-phone"],
+    ["use it from telegram", "can-i-message-oriel-from-telegram-or-discord"],
+    ["type to it from my phone", "how-do-i-use-oriel-from-my-phone"],
     ["undo a change oriel made", "how-do-i-let-oriel-work-on-my-files"],
     ["how do I use the virtual machine", "what-are-the-sandbox-and-the-desktop"],
   ])("answers %j", (question, id) => expect(findAnswers(entries, question).slice(0, 2).map((e) => e.id)).toContain(id));

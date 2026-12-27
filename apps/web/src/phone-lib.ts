@@ -24,8 +24,19 @@ export function takeSignInLink(page: { location: Pick<Location, "hash" | "pathna
 
 export function reloadOnSignInLink(page: Pick<Window, "addEventListener"> & { location: Pick<Location, "hash" | "reload"> }): void {
   page.addEventListener("hashchange", () => {
-    if (signInLink(page.location.hash)) page.location.reload();
+    if (signInLink(page.location.hash) || PAIR_LINK.test(page.location.hash)) page.location.reload();
   });
+}
+
+const PAIR_LINK = /^#pair=([0-9A-Za-z-]{10,20})$/;
+/** Ten letters and digits, however they were spaced. An owner token is far longer. */
+export const isPairingCode = (typed: string): boolean => /^[0-9a-z]{10}$/i.test(typed.replace(/[\s-]/g, ""));
+
+/** The code from a scanned link, taken out of the address so it isn't kept in the history. */
+export function takePairLink(page: { location: Pick<Location, "hash" | "pathname" | "search">; history: Pick<History, "replaceState"> }): string | null {
+  const code = PAIR_LINK.exec(page.location.hash)?.[1] ?? null;
+  if (code) page.history.replaceState(null, "", page.location.pathname + page.location.search);
+  return code;
 }
 
 export const isPhoneRoute = (hash: string): boolean => hash === "#phone" || hash.startsWith("#phone/");

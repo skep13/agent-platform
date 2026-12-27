@@ -11,9 +11,9 @@ const drawn = (name: string) => renderToStaticMarkup(createElement(Icon, { name,
 describe("the settings page", () => {
   const page = renderToStaticMarkup(createElement(Settings, { online: 1, you: "", open: () => undefined, commands: () => undefined }));
 
-  it("leads to the secrets and the phone app", () => {
+  it("leads to the secrets and the phone", () => {
     expect(page).toContain("<b>Secrets</b>");
-    expect(page).toContain("<b>Phone app</b>");
+    expect(page).toContain("<b>Phone</b>");
   });
 
   it("has a drawing of its own for each entry, not the one for an unknown name", () => {

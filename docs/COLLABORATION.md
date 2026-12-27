@@ -38,6 +38,12 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-27 · Claude · Oriel from a phone's browser
+
+- A code from Settings, Phone pairs a phone's browser as the owner: `Principal` is `{ kind: "owner", device }`. **A route about who has access
+  must refuse `device`** (`ownerRoutes` and `pairing-routes.ts` do). When access ends, compare `removableName(principal)`.
+- No relay: the address is Tailscale's or a tunnel's (DECISIONS.md). Not tried on a real phone. Chats don't push notifications yet.
+
 ### 2026-12-26 · Claude · A name, picture and logo of your own for Oriel
 
 - Settings has an entry for the agent itself (`/look`). The choices are in `~/.annex/look.json` and `~/.annex/look/`; the name there wins over
