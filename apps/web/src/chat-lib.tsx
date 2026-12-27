@@ -21,21 +21,22 @@ export interface Summary {
   status: "idle" | "running" | "waiting";
   updated: string;
   todos: { text: string; status: string }[];
+  /** What the last turn came to, in the core's own words. */
+  last?: Facts | null;
   contextPct: number;
 }
 export type Line = { kind: "you" | "agent" | "note"; good?: boolean } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
-export type Checks = { state: "passed" | "failed" | "not_run" | "unknown"; command?: string; was?: "passed" | "failed"; after?: string };
+export type Facts = { parts: string[]; isOpen: boolean };
 /** What is known to work about a chat's changes, in the core's own words. */
 export type Proof = { ask: boolean; lines: string[] };
 export type Ask = { id: string; command: string; reason: string };
 export type SharedFile = { name: string; size: number };
 
-/** What was really run after the last change, from the harness and not from the model's own account. */
-export const checkedLine = (c: Checks): string =>
-  c.state === "passed" ? `Checked: ${c.command} passed.`
-  : c.state === "failed" ? `Not passing: ${c.command} failed.`
-  : c.state === "unknown" ? `Not known: ${c.command} ${c.was}, but ${c.after} ran after it and may have changed the code.`
-  : "No check was run after the last change.";
+/** "Steps 2 of 5: Run the tests" while it works on one, and only the count when it doesn't. */
+export function stepsLine(todos: Summary["todos"]): string {
+  const doing = todos.find((t) => t.status === "doing");
+  return `Steps ${todos.filter((t) => t.status === "done").length} of ${todos.length}${doing ? `: ${doing.text}` : ""}`;
+}
 
 export { Unauthorized };
 

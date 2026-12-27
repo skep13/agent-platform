@@ -10,6 +10,10 @@ change between versions. Newest first.
 - **Exact models, and how hard they think.** The model button lists every Claude version your account can use by its full name, with the older
   ones folded away. **Thinking** sets how hard a Claude or ChatGPT model works on your chat, from Low to Maximum. More takes longer and uses more
   of your plan. Automatic leaves it to the model, as before.
+- **A list of steps with every model.** Claude and ChatGPT now keep the same list as other models for longer work, and the line above the message
+  box says which step it is on.
+- **What a turn came to.** Under each finished answer: how many files changed, whether the last test passed, how many steps are done and how long it
+  took. It is what Oriel saw happen, not what the model says. Checks that Claude or ChatGPT ran now also count when you apply changes.
 
 ## 0.2.1 · 2026-12-27
 

@@ -201,9 +201,23 @@ export interface AccountTurn {
   may: "read" | "edit" | "auto";
   signal: AbortSignal;
   onText: (text: string) => void;
-  onStep?: (step: { call: string; ok: boolean; output: string }) => void;
+  onStep?: (step: { call: string; ok: boolean; output: string; did?: Did }) => void;
   /** Asks the owner. Without it the answer is no. */
   approve?: (request: { command: string; reason: string }) => Promise<boolean>;
+}
+
+/** What a step was in Oriel's own words, for those that run a command or change a file. */
+export interface Did {
+  tool: "run_command" | "edit_file";
+  args: { command: string } | { path: string };
+}
+
+const CLAUDE_EDITS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
+
+function claudeDid(tool: string, input: Said = {}): { did?: Did } {
+  if (tool === "Bash" && typeof input.command === "string") return { did: { tool: "run_command", args: { command: input.command } } };
+  const path = input.file_path ?? input.notebook_path;
+  return CLAUDE_EDITS.has(tool) && typeof path === "string" ? { did: { tool: "edit_file", args: { path } } } : {};
 }
 
 type Probe = (file: string, args: string[]) => Promise<{ said: string; isOk: boolean }>;
@@ -405,7 +419,7 @@ async function answerMcp(turn: AccountTurn, message: Said): Promise<object> {
 
 /** Claude Code's stream-json, with its permission questions sent here. */
 function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => void, failed: (why: string) => void): Talk {
-  const calls = new Map<string, string>();
+  const calls = new Map<string, { call: string; did?: Did }>();
   const nameOf = (tool: string, input: Said = {}): string => tool.startsWith(OWN_PREFIX) ? describeCall(tool.slice(OWN_PREFIX.length), input) : String(input.command ?? [tool, input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? ""].join(" ").trim());
   let hasText = false;
   let given = 0;
@@ -430,11 +444,14 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
           turn.onText(String(m.event.delta.text));
         }
       } else if (m.type === "assistant" && Array.isArray(m.message?.content)) {
-        for (const c of m.message.content) if (c?.type === "tool_use") calls.set(c.id, nameOf(c.name, c.input));
+        for (const c of m.message.content) if (c?.type === "tool_use") calls.set(c.id, { call: nameOf(c.name, c.input), ...claudeDid(c.name, c.input) });
       } else if (m.type === "user" && Array.isArray(m.message?.content)) {
         for (const c of m.message.content) {
           const call = c?.type === "tool_result" ? calls.get(c.tool_use_id) : undefined;
-          if (call !== undefined) turn.onStep?.({ call, ok: c.is_error !== true, output: textOf(c.content) });
+          if (call === undefined) continue;
+          const output = textOf(c.content);
+          // What the owner refused never ran, so it says nothing about the project.
+          turn.onStep?.({ call: call.call, ok: c.is_error !== true, output, ...(call.did && !output.includes(NO) ? { did: call.did } : {}) });
         }
       } else if (m.type === "control_request") {
         const { tool_name: tool, input, description } = m.request ?? {};
@@ -542,8 +559,8 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
           hints++;
           send({ id: HINT, method: "turn/steer", params: { threadId: thread, expectedTurnId: turnId, input: input(SANDBOX_HINT) } });
         }
-        if (item.type === "commandExecution") turn.onStep?.({ call: String(item.command), ok: item.status === "completed" && (item.exitCode ?? 0) === 0, output: String(item.aggregatedOutput ?? "") });
-        if (item.type === "fileChange") turn.onStep?.({ call: `edit ${(item.changes ?? []).map((c: Said) => c.path).join(", ")}`, ok: item.status === "completed", output: "" });
+        if (item.type === "commandExecution") turn.onStep?.({ call: String(item.command), ok: item.status === "completed" && (item.exitCode ?? 0) === 0, output: String(item.aggregatedOutput ?? ""), ...(item.status === "declined" ? {} : { did: { tool: "run_command" as const, args: { command: String(item.command) } } }) });
+        for (const change of item.type === "fileChange" ? (item.changes ?? []) : []) turn.onStep?.({ call: `edit ${change.path}`, ok: item.status === "completed", output: "", did: { tool: "edit_file", args: { path: String(change.path) } } });
       } else if (m.method === "turn/completed") {
         // What came too late for this turn gets one of its own.
         const more = [...late.splice(0), ...added.values()];

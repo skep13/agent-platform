@@ -58,6 +58,7 @@ import { clip, createRunCommand, DEFAULT_COMMAND_POLICY, describeCall, fail, nor
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import { createPreviewTool, PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import { cloudOffer, cloudQuestion, cloudRefused, consentTo, readConsent, type CloudConsent } from "./cloud-consent.js";
+import { TurnWatch, type TurnFacts } from "./turn-facts.js";
 import type { DataLevel, DataView, ProviderRule } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
 import { checkHandoffRequest, HandoffError, handoffNote, handoffPrompt, handoffTool, lastOwnerMessage, rememberOwnerTurn, savedOwnerTurns, type HandoffAsk, type JobStarter, type OwnerTurn } from "./handoff.js";
@@ -82,8 +83,8 @@ export type ChatEvent =
   | { type: "compact"; before: number; after: number }
   | { type: "changes"; files: string[] }
   | { type: "notice"; text: string }
-  | { type: "done"; summary: string; stopReason: string; checks?: CheckReport }
-  | { type: "error"; message: string }
+  | { type: "done"; summary: string; stopReason: string; checks?: CheckReport; facts?: TurnFacts }
+  | { type: "error"; message: string; facts?: TurnFacts }
   | { type: "mode"; mode: Mode; auto?: true }
   /** null: as hard as the model does by itself. */
   | { type: "effort"; effort: Effort | null }
@@ -150,6 +151,8 @@ export interface ChatSummary {
   updated: string;
   created: string;
   todos: TodoItem[];
+  /** What the last turn came to. */
+  last?: TurnFacts;
   /** How full the model's context is, 0 to 100. */
   contextPct: number;
   data: DataLevel;
@@ -225,6 +228,7 @@ interface Live {
   /** What was said before the part that is now a summary. */
   earlier: AgentMessage[];
   todos: TodoItem[];
+  last?: TurnFacts;
   mode: Mode;
   model: Model | null;
   title: string;
@@ -491,6 +495,7 @@ export class ChatService {
       updated: l.updated ?? l.created,
       created: l.created,
       todos: l.todos,
+      ...(l.last ? { last: l.last } : {}),
       contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (this.profileIn(l).contextTokens || 8192)) * 100)),
       data: this.levelOf(l),
       ...(l.providers ? { providers: l.providers } : {}),
@@ -500,7 +505,7 @@ export class ChatService {
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), ...(s.effort ? { effort: s.effort } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), ...(s.effort ? { effort: s.effort } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], ...(s.last ? { last: s.last } : {}), contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -522,6 +527,7 @@ export class ChatService {
     l.ownerTurns = savedOwnerTurns(saved.ownerTurns);
     l.fetched = new Map((saved.fetched ?? []).filter((u): u is string => typeof u === "string").map((u) => [u, ""]));
     l.todos = saved.todos ?? [];
+    l.last = saved.last;
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
     l.checked = reopened ? (saved.checked ?? []) : [];
@@ -730,9 +736,12 @@ export class ChatService {
     }
     l.abort = new AbortController();
     l.turnSeq = l.seq;
+    delete l.last;
     l.updated = new Date().toISOString();
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
+    // A list that was finished belongs to the last request.
+    if (l.todos.length && l.todos.every((t) => t.status === "done")) this.setTodos(l, []);
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
     // Saved before any work: if the core dies now, the message and the working copy are still there. The end of the turn saves over this.
     this.persist(l, [...l.history, { role: "user", content: expanded }, { role: "assistant", content: CUT_OFF }]);
@@ -775,6 +784,20 @@ export class ChatService {
     l.history = history;
   }
 
+  private setTodos(l: Live, items: TodoItem[]): void {
+    l.todos = items;
+    this.emit(l, { type: "todo", items });
+  }
+
+  /** What the turn came to. Files are counted in the working copy, since a command can change them too. */
+  private async factsOf(l: Live, watch: TurnWatch, isCommitted: boolean): Promise<{ facts?: TurnFacts }> {
+    const files = readOnlyFolder(l.sandbox) ? undefined : isCommitted ? await diffSandbox(l.sandbox, undefined, l.checkpoints.at(-2) ?? l.base).then((d) => d.files.length, () => undefined) : 0;
+    const facts = this.hideIn(watch.facts(l.todos, files));
+    if (!facts) return {};
+    l.last = facts;
+    return { facts };
+  }
+
   /** Memory, skills, earlier chats and scheduled jobs: what makes it the owner's assistant, whichever model answers. */
   private ownersTools(l: Live, job: Job, creator?: ScheduleCreator, forAccount = false): { level: DataLevel; view: DataView; project: ProjectMemory | undefined; locked: boolean; bound: Tool[] } {
     const byToken = this.causedByToken(l, job.by);
@@ -797,10 +820,11 @@ export class ChatService {
     const may = l.mode === "plan" ? "read" : l.auto ? "auto" : "edit";
     const { view, project, locked, bound } = this.ownersTools(l, job, undefined, true);
     const others = this.deps.extraTools?.(view, l.unattended) ?? [];
-    const own = [...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
+    const watch = new TurnWatch(true);
+    const own = [createTodoTool((items) => ((watch.isListed = true), this.setTodos(l, items))), ...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
     const toolNames = own.map((t) => t.spec.name).join(" ");
     const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files, and help with anything they ask: their files, their machines, their home, the web. When you change code that has tests, add one for the change and run them. When code and data disagree, fix the code: other things may read the data, so rewrite it only when that is what was asked." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
-    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : NEEDS_NETWORK[account] ?? ""} Before you say you can't do or reach something, look for a skill that fits and load it with use_skill: skills say how the owner's own machines and services are reached.`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), knowledgePrompt(this.deps.home, view, project, !locked), projectNotes(account, root)].filter(Boolean).join("\n\n");
+    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : NEEDS_NETWORK[account] ?? ""} Before you say you can't do or reach something, look for a skill that fits and load it with use_skill: skills say how the owner's own machines and services are reached. For work of three steps or more, keep the list the owner sees with todo_write: send it before you begin, and again each time a step is done.`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), knowledgePrompt(this.deps.home, view, project, !locked), projectNotes(account, root)].filter(Boolean).join("\n\n");
     const session = l.accountSession?.account === account && l.accountSession.tools === toolNames && l.accountSession.seen <= l.history.length ? l.accountSession : undefined;
     const before = l.history.slice();
     const user = { role: "user" as const, content: expanded };
@@ -838,7 +862,7 @@ export class ChatService {
         may,
         signal,
         onText: (delta) => say(delta),
-        onStep: (s) => (say("", true), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
+        onStep: (s) => (say("", true), s.did && watch.note({ ...s.did, args: { ...s.did.args }, ok: s.ok }), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
         // Asked every time: these are whole shell lines, so "always" would allow more than was seen.
         approve: (req) => this.askOwner(l, { ...req, tier: "publish" }),
       }));
@@ -847,16 +871,20 @@ export class ChatService {
       say("", true);
       this.guard.record(model, job, undefined);
       l.history.push({ role: "assistant", content: answer });
-      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label))) await this.announceChanges(l);
+      const isCommitted = l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label));
+      const ran = watch.ran();
+      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && ran) l.checked = noteChecks(l.checked, await treeOf(l.sandbox), ran);
+      if (isCommitted) await this.announceChanges(l);
       // After a failure, or with a message it never got, its place stays before this turn: hearing something twice does no harm.
       if (l.accountSession && isAllRead) l.accountSession.seen = l.history.length;
-      this.emit(l, { type: "done", summary: answer, stopReason: "done" });
+      this.emit(l, { type: "done", summary: answer, stopReason: "done", ...(await this.factsOf(l, watch, isCommitted)) });
     } catch (e) {
       this.stopListening(l);
       const message = signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e);
       l.history.push({ role: "assistant", content: `(${message})` });
-      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label).catch(() => false))) await this.announceChanges(l).catch(() => undefined);
-      this.emit(l, { type: "error", message });
+      const isCommitted = l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label).catch(() => false));
+      if (isCommitted) await this.announceChanges(l).catch(() => undefined);
+      this.emit(l, { type: "error", message, ...(await this.factsOf(l, watch, isCommitted)) });
     } finally {
       for (const p of l.pending.values()) p.resolve("deny");
       l.abort = null;
@@ -870,10 +898,8 @@ export class ChatService {
     const profile = profileOf(provider, model.name);
     // Not waited for: what the server says counts from the next step on.
     void this.deps.learnContext?.(provider, model.name).catch(() => undefined);
-    const todoTool = createTodoTool((items) => {
-      l.todos = items;
-      this.emit(l, { type: "todo", items });
-    });
+    const watch = new TurnWatch();
+    const todoTool = createTodoTool((items) => ((watch.isListed = true), this.setTodos(l, items)));
     const byToken = this.causedByToken(l, job.by);
     const auto = l.auto === true && l.mode === "build" && !byToken && !l.unattended;
     const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
@@ -933,6 +959,7 @@ export class ChatService {
         onStep: (s) => {
           if (DOES_SOMETHING.has(s.tool ?? "")) did.push(`${s.tool === "run_command" ? this.hide(String(s.args?.command ?? s.call)) : s.call} (${outcome(s.call, s.ok, s.output)})`);
           named?.note(s);
+          watch.note(s);
           onStep(s);
         },
         takeNotes: () => {
@@ -974,14 +1001,16 @@ export class ChatService {
       // Together, so a turn that fails half way leaves neither a gap nor a double.
       this.replaceHistory(l, result.messages.slice(1));
       l.earlier = addEarlier(l.earlier, forgotten);
+      let changed = false;
       if (l.mode === "build" && !readOnlyFolder(l.sandbox)) {
-        const changed = await this.checkpoint(l, label);
+        changed = await this.checkpoint(l, label);
         if (result.ran) l.checked = noteChecks(l.checked, await treeOf(l.sandbox), result.ran);
         if (changed) await this.announceChanges(l);
       }
       this.keepUnreadNotes(l);
-      if (result.stopReason === "model_error") this.emit(l, { type: "error", message: `${result.error ?? "The model stopped answering."} What it did so far is kept: say "continue" to carry on.` });
-      else this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason, ...(result.checks ? { checks: result.checks } : {}) });
+      const facts = await this.factsOf(l, watch, changed);
+      if (result.stopReason === "model_error") this.emit(l, { type: "error", message: `${result.error ?? "The model stopped answering."} What it did so far is kept: say "continue" to carry on.`, ...facts });
+      else this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason, ...(result.checks ? { checks: result.checks } : {}), ...facts });
     } catch (e) {
       if (l.takingNotes) l.history.push(...[expanded, ...read].map((content) => ({ role: "user" as const, content })), { role: "assistant", content: e instanceof Error && e.name === "TimeoutError" ? "(No answer: the model took too long.)" : "(No answer: the model could not be reached.)" });
       this.keepUnreadNotes(l);
@@ -1232,6 +1261,8 @@ export class ChatService {
     this.idle(l);
     l.history = [];
     delete l.accountSession;
+    this.setTodos(l, []);
+    delete l.last;
     l.earlier = [];
     l.ownerTurns = [];
     this.store.remove(id);
@@ -1299,6 +1330,7 @@ export class ChatService {
       history,
       ...(l.earlier.length ? { earlier: l.earlier } : {}),
       todos: l.todos,
+      ...(l.last ? { last: l.last } : {}),
       title: l.title,
       created: l.created,
       updated: (l.updated = new Date().toISOString()),

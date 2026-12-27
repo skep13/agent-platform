@@ -15,7 +15,7 @@ import { blocksOf, doingNow, Steps } from "./steps";
 import { Icon } from "./tool-look";
 import { Working } from "./working";
 import { api, type Info, type Model } from "./api";
-import { Answer, call, checkedLine, dayOf, Diff, folderName, size, Unauthorized, Wordmark, type Ask, type Line, type Proof, type SharedFile, type Summary } from "./chat-lib";
+import { Answer, call, dayOf, Diff, folderName, size, stepsLine, Unauthorized, Wordmark, type Ask, type Line, type Proof, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, SecondLook, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { Secrets } from "./secrets-panel";
@@ -272,7 +272,7 @@ export function Chat() {
       const e = JSON.parse((raw as MessageEvent<string>).data);
       const add = (line: Line) => setLines((all) => [...all, line]);
       const patchOpen = (p: Partial<Summary>) => setOpen((o) => (o ? { ...o, ...p } : o));
-      if (e.type === "user") add({ kind: "you", text: e.text });
+      if (e.type === "user") (add({ kind: "you", text: e.text }), patchOpen({ last: null }));
       else if (e.type === "text")
         setLines((all) => (all.at(-1)?.kind === "agent" ? [...all.slice(0, -1), { kind: "agent", text: all.at(-1)!.text + e.delta }] : [...all, { kind: "agent", text: e.delta }]));
       else if (e.type === "step_start") add({ kind: "tool", text: e.call, running: true });
@@ -294,7 +294,7 @@ export function Chat() {
       else if (e.type === "secret") add({ kind: "note", text: `Used the secret ${e.name}: ${e.use}` });
       else if (e.type === "handoff") add({ kind: "note", text: `Handed off to job ${String(e.task).slice(0, 8)}: ${e.request}` });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
-      else if (e.type === "error") add({ kind: "note", text: e.message });
+      else if (e.type === "error") (add({ kind: "note", text: e.message }), patchOpen({ last: e.facts ?? null }));
       else if (e.type === "notice") add({ kind: "note", text: e.text });
       else if (e.type === "done") {
         setLines((all) => all.map((l) => (l.kind === "tool" && l.running ? { ...l, running: false, ok: false } : l)));
@@ -302,7 +302,7 @@ export function Chat() {
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         if (e.stopReason === "stuck") add({ kind: "note", text: "Stopped because it kept repeating the same step." });
         if (e.stopReason === "max_turns") add({ kind: "note", text: 'Stopped after many steps. Say "continue" to go on.' });
-        if (e.checks) add({ kind: "note", text: checkedLine(e.checks), good: e.checks.state === "passed" });
+        patchOpen({ last: e.facts ?? null });
         void loadDiff(id);
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
@@ -741,6 +741,7 @@ export function Chat() {
                 <button className="tc-danger" onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>Deny</button>
               </div>
             )}
+            {!busy && open?.last && <p className={`turn-facts${open.last.isOpen ? " open" : ""}`}>{open.last.parts.join(" · ")}</p>}
             {busy && !ask && (
               <Working key={`${open.id} ${lines.length} ${lines.at(-1)?.text.length ?? 0}`} doing={doingNow(lines)} />
             )}
@@ -755,7 +756,7 @@ export function Chat() {
             {open && page && <BrowserView chat={open.id} page={page} waiting={browserWait} onClose={() => setPage(null)} fail={fail} />}
             {open && open.todos.length > 0 && (
               <details className="todos" open={busy}>
-                <summary>Steps {open.todos.filter((t) => t.status === "done").length}/{open.todos.length}</summary>
+                <summary>{stepsLine(open.todos)}</summary>
                 <ul>
                   {open.todos.map((t, i) => (
                     <li key={i} className={t.status}>{t.text}</li>

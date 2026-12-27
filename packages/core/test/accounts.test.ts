@@ -137,7 +137,7 @@ describe("a turn by an account", () => {
       out({ type: "control_request", request_id: "r", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "git push" }, description: "Push it" } });
     } else {
       const yes = m.response.response.behavior === "allow";
-      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: yes ? "pushed" : "no", is_error: !yes }] } });
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: yes ? "pushed" : m.response.response.message, is_error: !yes }] } });
       out({ type: "result", is_error: false, result: yes ? "Pushed." : "Not pushed." });
     }
   }`;
@@ -171,9 +171,9 @@ describe("a turn by an account", () => {
     const allowed = await run(true, "edit");
     expect(allowed.pieces).toEqual(["Let me ", "push."]);
     expect(allowed.asked).toEqual([{ command: "git push", reason: expect.stringContaining("Push it") }]);
-    expect(allowed.steps).toEqual([{ call: "git push", ok: true, output: "pushed" }]);
+    expect(allowed.steps).toEqual([{ call: "git push", ok: true, output: "pushed", did: { tool: "run_command", args: { command: "git push" } } }]);
     expect(allowed.answer).toBe(`Pushed.${limits}`);
-    expect((await run(false, "edit")).steps).toEqual([{ call: "git push", ok: false, output: "no" }]);
+    expect((await run(false, "edit")).steps).toEqual([{ call: "git push", ok: false, output: expect.any(String) }]);
     expect((await run(undefined, "edit")).answer).toMatch(/^Not pushed/);
     // Read only never asks and never allows.
     expect(await run(true, "read")).toMatchObject({ asked: [], answer: expect.stringMatching(/^Not pushed/) });
@@ -374,6 +374,30 @@ describe("a turn by an account", () => {
       await chats.ask(id, "three");
       expect(given.at(-1)).toBeUndefined();
       expect((await make().get(id)).chat.effort).toBeUndefined();
+    });
+
+    it("keeps the list of steps, and says at the end what was seen to happen", async () => {
+      const { chats, id, make } = await chat();
+      const accounts = (chats as unknown as { deps: { accounts: { run: unknown } } }).deps.accounts;
+      type Turn = { cwd: string; tools: { spec: { name: string }; run(args: unknown): Promise<unknown> }[]; onStep(s: unknown): void };
+      const list = (turn: Turn, status: string) => turn.tools.find((t) => t.spec.name === "todo_write")!.run({ items: [{ text: "Change it", status }] });
+      accounts.run = async (_: unknown, turn: Turn) => {
+        await list(turn, "doing");
+        writeFileSync(join(turn.cwd, "new.ts"), "export {};\n");
+        turn.onStep({ call: "npm test", ok: true, output: "", did: { tool: "run_command", args: { command: "npm test" } } });
+        await list(turn, "done");
+        return "Done.";
+      };
+      const events: { type: string; facts?: { parts: string[] }; items?: unknown[] }[] = [];
+      await chats.subscribe(id, 0, (_seq, e) => void events.push(e as never));
+      await chats.ask(id, "one");
+      expect(events.find((e) => e.type === "done")!.facts!.parts.slice(0, 3)).toEqual(["1 file changed", "npm test passed", "all 1 step done"]);
+      expect((await make().get(id)).chat).toMatchObject({ last: { isOpen: false }, todos: [{ status: "done" }] });
+      expect((await chats.diff(id)).proof?.lines.join()).toContain("npm test");
+      accounts.run = async () => "Hello.";
+      await chats.ask(id, "two");
+      expect((await chats.get(id)).chat).toMatchObject({ todos: [] });
+      expect((await chats.get(id)).chat.last).toBeUndefined();
     });
 
     it("forgets the session when the chat is cleared", async () => {

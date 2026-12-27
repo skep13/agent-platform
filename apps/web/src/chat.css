@@ -78,6 +78,8 @@
 .code pre { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; overflow: auto; }
 .note { color: var(--orange); font-size: 0.8125rem; margin: 10px 0 10px 36px; }
 .note.good { color: var(--dim); }
+.turn-facts { color: var(--dim); font-size: 0.8125rem; margin: 4px 0 14px 36px; overflow-wrap: anywhere; }
+.turn-facts.open { color: var(--orange); }
 
 .tool { margin: 4px 0 4px 36px; border-radius: var(--r); background: var(--panel); font-size: 0.8125rem; overflow: hidden; }
 div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
@@ -112,7 +114,7 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .todos summary { cursor: pointer; }
 .todos ul { margin: 6px 0; padding-left: 18px; }
 .todos li.done { color: var(--dim); text-decoration: line-through; }
-.todos li.doing { color: var(--orange); }
+.todos li.doing { color: var(--accent-strong); font-weight: 600; }
 .tc-composer { position: relative; border: 1px solid var(--line); border-radius: 24px; background: var(--panel); padding: 14px 12px 10px; }
 .tc-composer:focus-within { border-color: var(--accent-strong); }
 .tc-composer textarea { width: 100%; box-sizing: border-box; background: none; border: 0; outline: 0; resize: none; padding: 2px 8px 10px; line-height: 1.5; display: block; }
