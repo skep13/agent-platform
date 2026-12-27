@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { inOrder } from "../src/in-order";
 
 it("keeps keys in order however long each takes, and sends fast typing together", async () => {
@@ -13,7 +13,6 @@ it("keeps keys in order however long each takes, and sends fast typing together"
   send({ type: "key", key: "bad" });
   send({ type: "key", key: "Return" });
   send({ type: "type", text: "ok" });
-  await new Promise((r) => setTimeout(r, 60));
-  expect(got).toEqual(["h", "ey", "Return", "ok"]);
+  await vi.waitFor(() => expect(got).toEqual(["h", "ey", "Return", "ok"]), 5_000);
   expect(failed).toHaveLength(1);
 });
