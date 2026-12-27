@@ -16,8 +16,11 @@ const say = (content: string): Turn => ({ content, toolCalls: [] });
 const write = (path: string, content: string) => call("write_file", { path, content });
 type Say = Turn | ((messages: AgentMessage[]) => Turn | Promise<Turn>);
 
-/** `main` answers the chat that may start others, `side` the ones it starts. */
-async function world(main: Say[], side: (messages: AgentMessage[]) => Turn | Promise<Turn>, auto = true) {
+/**
+ * `main` answers the chat that may start others, `side` the ones it starts. Those wait until the first turn of
+ * `main` is over, unless `isHeld` is false: one that ends sooner is heard in that same turn.
+ */
+async function world(main: Say[], side: (messages: AgentMessage[]) => Turn | Promise<Turn>, { auto = true, isHeld = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "annex-side-"));
   writeFileSync(join(dir, "a.md"), "a\n");
   writeFileSync(join(dir, "b.md"), "b\n");
@@ -25,8 +28,13 @@ async function world(main: Say[], side: (messages: AgentMessage[]) => Turn | Pro
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "start");
   const seen: AgentMessage[][] = [];
+  const events: ChatEvent[] = [];
+  const firstTurnOver = () => vi.waitFor(() => expect(events.some((e) => e.type === "done" || e.type === "error")).toBe(true), 15_000);
   const turn: TurnFn = async (req) => {
-    if (!req.tools?.some((t) => t.name === "start_chat")) return side(req.messages);
+    if (!req.tools?.some((t) => t.name === "start_chat")) {
+      if (isHeld) await firstTurnOver();
+      return side(req.messages);
+    }
     seen.push([...req.messages]);
     const next = main.shift() ?? say("Nothing more.");
     return typeof next === "function" ? next(req.messages) : next;
@@ -38,7 +46,6 @@ async function world(main: Say[], side: (messages: AgentMessage[]) => Turn | Pro
   const chats = make();
   const { id } = await chats.create({ repo: dir });
   if (auto) await chats.setMode(id, "build", true);
-  const events: ChatEvent[] = [];
   await chats.subscribe(id, 0, (_seq, e) => void events.push(e));
   const sides = async () => (await chats.get(id)).chat.sides ?? [];
   const settled = async (n = 1) => vi.waitFor(async () => {
@@ -82,7 +89,7 @@ describe("a chat that starts another", () => {
   it("hears of it while it still works, in the same turn", async () => {
     // Waits until the side chat has really ended, however slow the machine is.
     const ended = () => vi.waitFor(async () => expect((await w.sides()).map((s) => s.status)).toEqual(["idle"]), 15_000).then(() => new Promise((r) => setTimeout(r, 100)));
-    const w: Awaited<ReturnType<typeof world>> = await world([start("one"), async () => (await ended(), call("read_file", { path: "a.md" })), say("Heard.")], () => say("Side answer."));
+    const w: Awaited<ReturnType<typeof world>> = await world([start("one"), async () => (await ended(), call("read_file", { path: "a.md" })), say("Heard.")], () => say("Side answer."), { isHeld: false });
     await w.chats.ask(w.id, "Go");
     expect(w.seen.at(-1)!.map((m) => String(m.content)).join("\n")).toContain("| Side answer.");
     expect(w.events.filter((e) => e.type === "done")).toHaveLength(1);
@@ -102,7 +109,7 @@ describe("a chat that starts another", () => {
   });
 
   it("asks the owner first in Allow, and starts nothing after a no", async () => {
-    const w = await world([start("one"), say("Then I'll do it.")], () => say("Never."), false);
+    const w = await world([start("one"), say("Then I'll do it.")], () => say("Never."), { auto: false });
     const answered = vi.waitFor(() => expect(w.events.some((e) => e.type === "approval")).toBe(true), 5_000).then(() => {
       const asked = w.events.find((e) => e.type === "approval");
       if (asked?.type !== "approval") return;
