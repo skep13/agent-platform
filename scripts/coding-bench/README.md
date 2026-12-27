@@ -11,6 +11,7 @@ fails. The work goes through Oriel's own chat service, so the instructions, tool
 - `--account --model claude/sonnet --effort low` uses your own Claude or ChatGPT sign-in, and your plan. A wrong name lists the models.
 - Nobody is there to answer, so a command that needs a yes is refused.
 - `node scripts/coding-bench/check.mjs` shows that every task fails at the start and can be solved. Run it after changing a task.
+- `hard.mjs` has four longer ones, for strong models and thinking levels. Run them with `--hard`.
 - `held-out.mjs` has four more tasks. Run them with `--held-out`, and only to confirm a change that was tuned on the others.
 
 One run says little: the same model solves a task once and misses it the next time. Run each side at least three times.
