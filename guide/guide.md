@@ -279,7 +279,7 @@ Yes. The button beside the model says how much Oriel may do. Chat and Code each 
 
 - **Read only** looks and plans. Nothing changes.
 - **Allow** makes changes, and asks you before commands that matter. Use it to follow the work closely.
-- **Auto** carries on alone until the work is done. Before a command that reaches outside its copy, the model checks it against what you asked for. It runs, or it is refused and you see why.
+- **Auto** carries on alone until the work is done. Before a command that reaches outside its copy, the model checks it against what you asked for. It runs, or it is refused and you see why. Pages on a site you named are opened without a check.
 
 Even in Auto it waits for your yes before some things that can't be undone, such as a forced push, deleting a repository, restarting a machine or using `sudo`. The check is made by a model and can be wrong, so in Auto Oriel may use whatever your account on that computer can reach. In Code, your own files still change only when you apply the work. In Chat it changes the shared files themselves, so Oriel copies that folder to `backups` in its own folder before a chat may first change it, if it is under 200 MB.
 

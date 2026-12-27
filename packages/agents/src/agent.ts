@@ -6,6 +6,8 @@ import { HIDDEN_SECRET, mentionsHiddenSecret } from "./mask.js";
 import { clip, describeCall, headTail, normalizeArgs, type Tool, type ToolResult } from "./tools.js";
 import { ToolsUnsupportedError, type AgentMessage, type Turn, type TurnFn } from "./turns.js";
 
+const WORTH_A_SUMMARY = 0.2;
+
 export const AGENT_SYSTEM = `You are a careful senior software engineer working in a checkout of a git repository.
 Look around first (list_files, read_file), make the smallest change that solves the task, then run the project's tests or checks to confirm it works.
 Edit with edit_file for small changes. Do not paste whole files in your replies.
@@ -73,7 +75,7 @@ export interface AgentOptions<Container = unknown> {
   /** Streams the model's visible text as it arrives. */
   onText?: (delta: string) => void;
   /** The model's context size in tokens. When the conversation nears it, older turns are summarised. */
-  contextTokens?: number;
+  contextTokens?: number | (() => number);
   onCompact?: (before: number, after: number) => void;
   /** The messages a summary just took the place of, for a client that keeps the whole conversation. */
   onForgotten?: (messages: AgentMessage[]) => void;
@@ -90,7 +92,7 @@ export interface AgentOptions<Container = unknown> {
   /** Send a model that says it is done back once if it changed code and ran no check. On by default. */
   askForChecks?: boolean;
   /** Asked once, when the model first says it is done, before its checks are looked at. What it returns is sent back to the model; null lets it finish. */
-  beforeDone?: () => string | null;
+  beforeDone?: (said: string) => string | null;
   /** Asked once, when the model says it is done and its checks are settled. What it returns is sent back to the model; null ends the work. */
   secondLook?: (claim: string, checks: CheckReport | null) => Promise<string | null>;
   /** Waits between tries after a passing failure. */
@@ -232,7 +234,12 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
   let steps = 0;
   let lastText = "";
   let maxTokens: number | undefined;
-  let contextTokens = opts.contextTokens;
+  /** Lowered when the server says the conversation is too long. */
+  let mostTokens: number | undefined;
+  const contextNow = (): number | undefined => {
+    const given = typeof opts.contextTokens === "function" ? opts.contextTokens() : opts.contextTokens;
+    return mostTokens === undefined ? given : Math.min(mostTokens, given ?? mostTokens);
+  };
   let nudges = 0;
   let checkNudges = 0;
   let hasLookedTwice = false;
@@ -246,6 +253,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
 
   /** Makes room when the conversation nears the model's context size: old tool output goes first, then older turns are summarised. */
   const makeRoom = async (force = false): Promise<boolean> => {
+    const contextTokens = contextNow();
     if (!contextTokens && !force) return false;
     const limit = contextTokens ?? 0;
     const before = estimateTokens(messages);
@@ -257,6 +265,10 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
       opts.onCompact?.(before, estimateTokens(messages));
       return true;
     }
+    // A summary that saves next to nothing costs time and loses the server's memory of the start.
+    const saves = (keep: number): number => estimateTokens(messages.slice(1, Math.max(1, messages.length - keep)));
+    const keepRecent = force ? 4 : [8, 4].find((keep) => saves(keep) > before * WORTH_A_SUMMARY);
+    if (keepRecent === undefined && before + overhead < limit * 0.95) return dropped;
     const pinned = [`The request being worked on, word for word:\n${clip(opts.task, 6_000)}`, opts.pinned?.() ?? ""].filter(Boolean).join("\n\n");
     const compacted = await compactMessages(
       messages,
@@ -270,7 +282,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
         });
         return r.content;
       },
-      force ? 4 : 8,
+      keepRecent ?? 4,
       pinned,
     ).catch(() => null);
     if (compacted) {
@@ -313,7 +325,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
     opts.onStep?.({ call: hide(describeCall(name, args)), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT), tool: name, args });
     if (result.ok && CHANGES_FILES.has(name)) repeats.reset();
     const repeated = repeats.note(name, args, result.output);
-    const output = (PRINTS_WHAT_RAN.test(name) ? headTail : clip)(result.output, resultLimit(contextTokens));
+    const output = (PRINTS_WHAT_RAN.test(name) ? headTail : clip)(result.output, resultLimit(contextNow()));
     return { ok: result.ok, output: repeated >= REPEATS_BEFORE_A_NOTE ? output + repeatNote(repeated) : output, repeated, ...(result.images ? { images: result.images } : {}) };
   };
 
@@ -368,7 +380,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
         shrinks++;
         const held = estimateTokens(messages);
         if (await makeRoom(true)) {
-          contextTokens = Math.min(contextTokens ?? held, Math.floor(held * 0.8));
+          mostTokens = Math.min(contextNow() ?? held, Math.floor(held * 0.8));
           turns--;
           continue;
         }
@@ -455,7 +467,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
     }
     if (opts.beforeDone && !hasAskedBeforeDone && steps > 0 && turns < maxTurns - 2) {
       hasAskedBeforeDone = true;
-      const left = opts.beforeDone();
+      const left = opts.beforeDone(reply.content);
       if (left) {
         cutParts = [];
         startNewReply();

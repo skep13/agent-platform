@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Hono } from "hono";
+import { FINISH_IT, MAX_PUSHES, saysUnfinished } from "./auto.js";
 import { DEFAULT_DATA_LEVEL } from "./data-policy.js";
 import { delegateEnv, findOnPath, NO_DELEGATE, resolveLaunch } from "./delegates.js";
 import { commandsNeedShield } from "./jail.js";
@@ -406,6 +407,7 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
   let turnId = "";
   let effort: { effort?: string } = {};
   let hints = 0;
+  let pushes = 0;
   const askedAbout = new Set<string>();
   let nextId = 10;
   const added = new Map<number, string>();
@@ -437,7 +439,7 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
           turn.onSession?.(thread);
           // At low effort it gives up on the first failed command.
           const given = m.result?.reasoningEffort;
-          if (turn.isCode && ["none", "minimal", "low", "medium"].includes(given)) effort = { effort: "high" };
+          if ((turn.isCode || turn.may === "auto") && ["none", "minimal", "low", "medium"].includes(given)) effort = { effort: "high" };
           else if (["none", "minimal", "low"].includes(given)) effort = { effort: "medium" };
           send({ id: TURN, method: "turn/start", params: { threadId: thread, ...effort, input: input(turn.resume?.prompt ?? turn.prompt) } });
         } else if (m.id === TURN) {
@@ -479,7 +481,10 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
         const more = [...late.splice(0), ...added.values()];
         added.clear();
         if (p.turn?.status === "completed" && more.length) send({ id: TURN, method: "turn/start", params: { threadId: thread, input: input(more.join("\n\n")) } });
-        else if (p.turn?.status === "completed") done(answer);
+        else if (p.turn?.status === "completed" && turn.may === "auto" && pushes < MAX_PUSHES && saysUnfinished(answer)) {
+          pushes++;
+          send({ id: TURN, method: "turn/start", params: { threadId: thread, input: input(FINISH_IT) } });
+        } else if (p.turn?.status === "completed") done(answer);
         else failed(String(p.turn?.error?.message ?? p.turn?.status));
       }
     },

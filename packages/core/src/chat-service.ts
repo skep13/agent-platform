@@ -11,7 +11,7 @@ import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.
 import { parseArgs, runAgent, type AgentStep } from "./agent.js";
 import type { ProviderConfig } from "./config.js";
 import type { AgentMessage, ToolCall, TurnFn } from "./llm.js";
-import { profileFor } from "./profiles.js";
+import { profileFor, profileOf, type ModelProfile } from "./profiles.js";
 import type { Registry, Model } from "./registry.js";
 import {
   applySandbox,
@@ -37,7 +37,8 @@ import type { Browser } from "./browser.js";
 import { loadInstructions } from "./instructions.js";
 import { ACCOUNT_PROVIDER, accountPrompt, type Accounts } from "./accounts.js";
 import { DEFAULT_CONFIG } from "./config.js";
-import { AUTO_NOTE, decide, type Reviewer } from "./auto.js";
+import { AUTO_NOTE, decide, FINISH_IT, isWebRequest, saysUnfinished, type Reviewer } from "./auto.js";
+import { Background, checkCommandTool } from "./background.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type AccountSession, type SavedSession } from "./sessions.js";
 import type { ScheduleCreator } from "./schedules.js";
@@ -51,7 +52,7 @@ import type { CheckReport } from "./harness.js";
 import { Leftovers, type ChatKind } from "./coding.js";
 import { applyMessage, noteChecks, proofOf, type CheckRecord, type Proof } from "./proof.js";
 import { UntrustedGitError } from "./git-hardening.js";
-import { clip, DEFAULT_COMMAND_POLICY, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
+import { clip, createRunCommand, DEFAULT_COMMAND_POLICY, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import { createPreviewTool, PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import { cloudOffer, cloudQuestion, cloudRefused, consentTo, readConsent, type CloudConsent } from "./cloud-consent.js";
@@ -162,6 +163,8 @@ export interface ChatServiceDeps {
   /** The app's name (brand.name), which the agent uses for itself. */
   name?: string;
   turn: TurnFn;
+  /** Finds out how much a model holds from the server it runs on. */
+  learnContext?: (provider: ProviderConfig, model: string) => Promise<void>;
   /** The owner's own Claude and ChatGPT sign-ins. */
   accounts?: Accounts;
   /** Folder for saved chats (the same one the terminal uses, ~/.annex). */
@@ -201,6 +204,8 @@ interface Pending {
 
 interface Live {
   id: string;
+  /** Its commands that are still running. */
+  background?: Background;
   /** When it was last saved: chat lists put the newest first, and `--continue` takes it. */
   updated?: string;
   sandbox: Sandbox;
@@ -475,7 +480,7 @@ export class ChatService {
       updated: l.updated ?? l.created,
       created: l.created,
       todos: l.todos,
-      contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (profileFor(l.model?.name ?? "").contextTokens || 8192)) * 100)),
+      contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (this.profileIn(l).contextTokens || 8192)) * 100)),
       data: this.levelOf(l),
       ...(l.providers ? { providers: l.providers } : {}),
       by: l.by,
@@ -624,6 +629,7 @@ export class ChatService {
     if (!l) throw new ChatStateError("No such chat.", "not_found");
     l.abort?.abort();
     for (const p of l.pending.values()) p.resolve("deny");
+    await l.background?.stopAll();
     if (!readOnlyFolder(l.sandbox)) await removeSandbox(l.sandbox);
     this.live.delete(id);
     this.store.remove(id);
@@ -847,7 +853,9 @@ export class ChatService {
 
   private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string, job: Job, creator?: ScheduleCreator): Promise<void> {
     const signal = l.abort!.signal;
-    const profile = profileFor(model.name);
+    const profile = profileOf(provider, model.name);
+    // Not waited for: what the server says counts from the next step on.
+    void this.deps.learnContext?.(provider, model.name).catch(() => undefined);
     const todoTool = createTodoTool((items) => {
       l.todos = items;
       this.emit(l, { type: "todo", items });
@@ -860,10 +868,12 @@ export class ChatService {
     const onStep = (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) });
     const explore = exploreTool({ provider, model: model.name, turn, contextTokens: profile.contextTokens, temperature: profile.temperature, onStep });
     // Pages read here become a report's sources; the fetch tool itself is unchanged.
-    const reading = defaultTools().map((t) => (t.spec.name === "web_fetch" ? this.recordingFetches(l, t) : t));
+    // Only for commands on this computer that someone watches: those of a job live and end with its sandbox.
+    const background = l.mode === "build" && !l.unattended && !byToken ? (l.background ??= new Background()) : undefined;
+    const reading = defaultTools().map((t) => (t.spec.name === "web_fetch" ? this.recordingFetches(l, t) : t.spec.name === "run_command" && background ? createRunCommand({ background }) : t));
     const kind = this.kindOf(l);
     const leftovers = kind === "code" && l.mode === "build" ? new Leftovers() : undefined;
-    const all: Tool[] = [...(leftovers ? reading.map((t) => leftovers.watch(t)) : reading), ...(kind === "code" ? [explore] : []), todoTool, ...mcpTools];
+    const all: Tool[] = [...(leftovers ? reading.map((t) => leftovers.watch(t)) : reading), ...(kind === "code" ? [explore] : []), todoTool, ...(background ? [checkCommandTool(background)] : []), ...mcpTools];
     const previewing = this.deps.previews ? [createPreviewTool(this.deps.previews, l.id, () => this.rootOf(l), () => l.fetched, (preview) => this.emit(l, { type: "preview", preview }), () => this.levelOf(l) === "local-only")] : [];
     const { level, view, project, locked, bound } = this.ownersTools(l, job, creator);
     const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);
@@ -890,8 +900,11 @@ export class ChatService {
         signal,
         maxTurns: auto ? AUTO_TURNS : 40,
         ...(auto ? { commandTimeoutMs: AUTO_COMMAND_MS } : {}),
-        ...(leftovers ? { beforeDone: () => { const left = leftovers.ask(l.sandbox.path); return left === null ? null : this.hide(left); } } : {}),
-        contextTokens: profile.contextTokens,
+        beforeDone: (said) => {
+          const left = [auto && saysUnfinished(said) ? FINISH_IT : null, leftovers?.ask(l.sandbox.path), background?.ask()].filter((x) => typeof x === "string").join("\n\n");
+          return left ? this.hide(left) : null;
+        },
+        contextTokens: () => profileOf(provider, model.name).contextTokens,
         temperature: profile.temperature,
         approve: (req) => this.askOwner(l, req, reviewer),
         ...(this.deps.secrets ? { hide: this.hide } : {}),
@@ -959,6 +972,10 @@ export class ChatService {
     }
   }
 
+  private profileIn(l: Live): ModelProfile {
+    return l.model ? profileOf(this.deps.registry.provider(l.model.provider), l.model.name) : profileFor("");
+  }
+
   private kindOf(l: Live): ChatKind {
     return isSharedFolder(l.sandbox.repo) ? "chat" : "code";
   }
@@ -1023,7 +1040,7 @@ export class ChatService {
 
   private async askOwner(l: Live, req: Parameters<Approver>[0], reviewer?: Reviewer): Promise<boolean> {
     if (l.unattended) return l.approver ? l.approver({ ...req, ownerOnly: req.tier === "publish" || this.deps.projects?.ruleFor(l.project, "commands") === "owner" }).catch(() => false) : false;
-    if (reviewer && req.program) {
+    if (reviewer && (req.program || isWebRequest(req.command))) {
       const { answer, why } = await decide(req.command, reviewer);
       if (l.abort?.signal.aborted) return false;
       if (answer === "run") return true;

@@ -49,6 +49,7 @@ import { readBranchChecks, Watchers } from "./watchers.js";
 import { GitHubApi, NO_TOKEN, readToken } from "./github.js";
 import { discordConnector, telegramConnector } from "./bot-connectors.js";
 import { ConnectorRegistry } from "./connectors.js";
+import { learnContext } from "./context-size.js";
 import { ConnectorService } from "./connector-service.js";
 import { MatrixConnector } from "./matrix.js";
 import { SlackConnector } from "./slack.js";
@@ -249,6 +250,7 @@ const chats = agent
         return look.name;
       },
       turn: thinking.watch(chatTurn),
+      learnContext,
       accounts,
       home: annexHome,
       sandboxDir: agent.sandboxDir,

@@ -45,7 +45,7 @@ function readApiKey(provider: ProviderConfig): string | undefined {
   return key?.trim() || undefined;
 }
 
-function headers(provider: ProviderConfig): Record<string, string> {
+export function headers(provider: ProviderConfig): Record<string, string> {
   const h: Record<string, string> = { "content-type": "application/json" };
   const key = readApiKey(provider);
   if (key) h.authorization = `Bearer ${key}`;

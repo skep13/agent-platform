@@ -16,6 +16,14 @@ change between versions. Newest first.
   a terminal command: `annex network link`. `annex network` lists fixes made in Annex for your computer and starts them.
 - **Claude and ChatGPT know what Oriel knows.** A chat with either account now has your notes and skills, can remember and forget, search earlier
   chats, set up jobs and use Oriel's connectors, like any other model.
+- **Long commands go on in the background.** With a local model, a server or a long build no longer holds Oriel up: after a minute it carries on
+  by itself, and Oriel can look at it, wait for it or stop it. What still runs at the end is said.
+- **Ordinary shell lines work.** Local models can use pipes, `&&` and redirects. A line made only of harmless programs runs; any other is shown
+  to you whole, or checked in Auto.
+- **Auto waits for you less.** It opens sites you named, and the safety check decides about other pages and searches instead of stopping to ask.
+  When the model says part of the work isn't finished, Auto has it finish.
+- **It uses all the memory your model has.** Oriel asks the model's server how much it holds instead of guessing from the name, so long work
+  isn't summarised too early. A setting of your own in `profiles.json` still comes first.
 - **Everything it uses, in the app.** **Settings**, **Everything it uses** shows word for word what each chat starts with, the instructions of each
   project, model servers, connectors, machines and which keys are saved. Keys show by name only.
 

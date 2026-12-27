@@ -21,7 +21,7 @@ import { AnnexNetwork } from "./annex-network.js";
 import { annexTools } from "./annex-tools.js";
 import { guideTool } from "./guide-tool.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
-import { profileFor } from "./profiles.js";
+import { profileOf } from "./profiles.js";
 import { discoverProviders, ProviderBook } from "./providers.js";
 import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, newChatCopyId, removeSandbox, reopenSandbox, repoRoot, resetSandbox, treeOf, type Sandbox } from "./sandbox.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
@@ -459,7 +459,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     }
     const { text, attached } = expandMentions(raw, sandbox.path);
     if (attached.length) io.line(`attached: ${attached.join(", ")}`);
-    const profile = profileFor(choice.model);
+    const profile = profileOf(choice.provider, choice.model);
     const chosen = choice;
     const signal = io.turnSignal?.();
     let streamed = false;

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { decide, mustAsk, parseReview } from "../src/auto.js";
+import { decide, mustAsk, parseReview, saysUnfinished } from "../src/auto.js";
 import { ChatService, type ChatEvent } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
 import type { Turn, TurnFn } from "../src/llm.js";
@@ -44,6 +44,36 @@ describe("the safety check", () => {
     expect((await decide("gh pr create", by(async () => Promise.reject(new Error("offline"))))).answer).toBe("ask");
     expect((await decide("git push --force", by(async () => say('{"allow": true}')))).answer).toBe("ask");
   });
+});
+
+describe("reading the web in Auto", () => {
+  const by = (said: string, answer = '{"allow": false, "why": "no"}') => {
+    const seen: string[] = [];
+    const turn: TurnFn = async (req) => (seen.push(String(req.messages[1]?.content)), say(answer));
+    return { seen, reviewer: { provider: { id: "home", baseUrl: "http://home.test/v1" }, model: "m", turn, said: () => [said], signal: new AbortController().signal } };
+  };
+
+  it("opens a site the owner named without asking", async () => {
+    for (const [said, url] of [["Get http://127.0.0.1:8111/orders.", "http://127.0.0.1:8111/docs"], ["see Example.com, please", "https://example.com/a?b=1"]]) {
+      const { reviewer, seen } = by(said!);
+      expect((await decide(`fetch ${url}`, reviewer)).answer).toBe("run");
+      expect(seen).toEqual([]);
+    }
+  });
+
+  it("has every other address and search looked at", async () => {
+    for (const request of ["fetch http://127.0.0.1:9000/", "fetch https://example.com.evil.test/", "fetch https://notexample.com/", "search my key is 1234", `fetch https://example.com/?d=${"x".repeat(400)}`]) {
+      const { reviewer, seen } = by("Read example.com");
+      expect((await decide(request, reviewer)).answer, request).toBe("refuse");
+      expect(seen).toHaveLength(1);
+    }
+    expect((await decide("search best kettle", by("Find me a kettle", '{"allow": true, "why": ""}').reviewer)).answer).toBe("run");
+  });
+});
+
+describe("an answer that says the work isn't finished", () => {
+  it.each(["I didn’t finish the aggregation, so top.csv is incomplete.", "`/items` still needs a final check after the path fix.", "The CSV currently has placeholder totals.", "The tests are untested so far; the report remains unfinished."])("is seen: %s", (t) => expect(saysUnfinished(t)).toBe(true));
+  it.each(["Done. All 12 tests pass.", "There is no 2024 invoice, so I did not write a total.", "I haven't finished the push: the owner did not approve it.", "The release is not complete: you need to sign in first.", "It still works as before."])("is not seen in: %s", (t) => expect(saysUnfinished(t)).toBe(false));
 });
 
 describe("a chat in Auto", () => {

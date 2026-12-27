@@ -65,6 +65,7 @@ describe.runIf(jailAvailable())("the real core while a secret is stored", () => 
       let text = "";
       req.on("data", (chunk) => (text += chunk));
       req.on("end", () => {
+        if (req.method === "GET") return void res.writeHead(404).end();
         const asked = JSON.parse(text) as Asked;
         heard.push(asked);
         const last = asked.messages.at(-1)!;
