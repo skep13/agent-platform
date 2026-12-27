@@ -21,6 +21,11 @@ change between versions. Newest first.
 - **Pull requests are followed.** The button above a chat shows how the checks of its pull request do. With **Fix failed checks** on, the chat looks
   into a failure by itself, up to three times in a row, with what it may do anyway. It never merges by itself. In Auto this is on for a pull
   request the chat opens. `/watch` and a link follows any other.
+- **Chat reads a folder's readme** before it works on the files, and puts a file you name without a folder in the top one.
+- **Auto stops less.** Its safety check no longer asks you when its own answer was only hard to read, and lets a program you asked for have the setting it needs.
+- **Quicker answers with ChatGPT's Astra models in Code.** Automatic uses Medium thinking there, which solved as much as High in half the time.
+- **Local models miss less when they code.** After a function takes something else, Oriel names the files that use it and weren't changed. It also shows
+  lines like the one that was fixed. A test command that ran no test no longer counts as a failed one.
 
 ## 0.2.1 · 2026-12-27
 

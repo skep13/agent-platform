@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
+import type { AgentStep } from "@agent-platform/agents";
 import { walk } from "./tools-extra.js";
 
 /** What a turn did to a folder that has no history of its own, so the model can hold it against the request before it says it is done. */
@@ -46,11 +47,38 @@ function start(root: string, path: string): string {
 
 const names = (paths: string[]): string => `${paths.slice(0, NAMED_FILES).join(", ")}${paths.length > NAMED_FILES ? ` and ${paths.length - NAMED_FILES} more` : ""}`;
 
+const README = /^readme(\.(md|txt|rst|markdown))?$/i;
+
+/** The owner wrote the file's name with no folder in front, which means the top one. */
+const isNamedBare = (request: string, name: string): boolean => {
+  const at = request.indexOf(name);
+  return at >= 0 && !/[\w./\\-]$/.test(request.slice(0, at)) && !request.includes(`/${name}`);
+};
+
 export class MadeFiles {
   private readonly before: Seen;
+  private readme: string | undefined;
 
-  constructor(private readonly root: string) {
+  /** `earlier`: what was said and read before in this chat. */
+  constructor(private readonly root: string, private readonly request = "", earlier = "") {
     this.before = look(root);
+    this.readme = [...this.before.keys()].find((path) => README.test(path));
+    if (this.readme && `${request}${earlier}`.includes(this.readme)) this.readme = undefined;
+  }
+
+  /** For the start: a readme often says what the names and marks in the other files mean. */
+  hint(): string {
+    return this.readme ? `\n- This folder has ${this.readme}. Read it before you work on the files here: it may say what the things in them mean.` : "";
+  }
+
+  note(step: AgentStep): void {
+    if (this.readme && step.ok && JSON.stringify(step.args ?? {}).includes(this.readme)) this.readme = undefined;
+  }
+
+  private misplaced(touched: string[]): string[] {
+    return touched
+      .filter((path) => !this.before.has(path) && path.includes("/") && isNamedBare(this.request, basename(path)))
+      .map((path) => `The owner wrote "${basename(path)}" with no folder. That means the top folder, and yours is ${path}. Move it, unless the owner said where it goes.`);
   }
 
   ask(): string | null {
@@ -70,6 +98,8 @@ export class MadeFiles {
       ...shown,
       ...(touched.length > SHOWN_FILES ? [`- also new or changed: ${names(touched.slice(SHOWN_FILES))}`] : []),
       ...(gone.length ? [`- no longer there: ${names(gone)}`] : []),
+      ...this.misplaced(touched),
+      ...(this.readme ? [`You have not read ${this.readme}. Read it now and check that what you did fits it.`] : []),
       "If something is off, put it right. If all of it is as asked, change nothing and give your answer to the owner again, without mentioning this check.",
     ].join("\n");
   }
