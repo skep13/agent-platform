@@ -431,6 +431,7 @@ const NO_SHELL = "There is no shell: no pipes, redirects, && or $variables. Only
 const WITH_SHELL = "A shell line with pipes, && or redirects works too. The owner may be asked first about anything unusual, so keep to plain commands where they do.";
 const LONG_ONES = "A command that takes long goes on in the background; for a server, set background to true so you can try it out.";
 const FOREGROUND_MS = 60_000;
+const HAS_SHELL = process.platform !== "win32";
 
 /** The line as it should run, and what to ask first, if anything. Someone has to be there to be asked. */
 function readLine(command: string, ctx: ToolContext): { words: string[]; ask?: { command: string; tier: CommandClass["tier"]; reason: string } } {
@@ -439,7 +440,7 @@ function readLine(command: string, ctx: ToolContext): { words: string[]; ask?: {
     plainly = classifyCommand(command, ctx.policy);
   } catch (e) {
     // Git keeps its own rules: a line that is one git command is told what to change.
-    if (!ctx.approve || !command.trim() || (programName(command.trim().split(/\s+/)[0]!) === "git" && !hasShellSyntax(command))) throw e;
+    if (!HAS_SHELL || !ctx.approve || !command.trim() || (programName(command.trim().split(/\s+/)[0]!) === "git" && !hasShellSyntax(command))) throw e;
     const own = withoutOwnFolder(command, ctx.root);
     if (own !== command) return readLine(own, ctx);
     const words = ["sh", "-c", command];
@@ -469,7 +470,7 @@ export function createRunCommand({ background, whyNot }: RunCommandOptions = {})
   return {
     spec: {
       name: "run_command",
-      description: background ? `${ONE_PROGRAM} ${WITH_SHELL} ${LONG_ONES}` : `${ONE_PROGRAM} ${NO_SHELL}`,
+      description: background ? `${ONE_PROGRAM} ${HAS_SHELL ? WITH_SHELL : NO_SHELL} ${LONG_ONES}` : `${ONE_PROGRAM} ${NO_SHELL}`,
       parameters: {
         type: "object",
         properties: { command: { type: "string" }, ...(background ? { background: { type: "boolean", description: "Leave it running and carry on, for a server or a watcher." } } : {}) },

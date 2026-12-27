@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { fail, headTail, int, ok, str, type Tool, type ToolResult } from "@agent-platform/agents";
 import type { JobContainer } from "./containers.js";
 
@@ -10,6 +10,7 @@ const MOST_AT_ONCE = 8;
 const FIRST_LOOK_MS = 3_000;
 const LONGEST_WAIT_S = 600;
 const STOP_WAIT_MS = 3_000;
+const ON_WINDOWS = process.platform === "win32";
 
 export interface Launched {
   file: string;
@@ -35,7 +36,9 @@ let isWatchingExit = false;
 function signalGroup(job: Job, signal: NodeJS.Signals): void {
   if (job.child.pid === undefined) return;
   try {
-    process.kill(-job.child.pid, signal);
+    // Windows has no groups to signal: its own tool ends a program with all it started.
+    if (ON_WINDOWS) spawnSync("taskkill", ["/pid", String(job.child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    else process.kill(-job.child.pid, signal);
   } catch {
     /* it has ended */
   }
@@ -79,7 +82,7 @@ export class Background {
       return fail("Stopped.");
     }
     // A group of its own, so what it starts is stopped with it. Nothing can be typed into it.
-    const child = spawn(launch.file, launch.args, { cwd: opts.cwd, env: launch.env, stdio: ["ignore", "pipe", "pipe"], detached: true, windowsHide: true });
+    const child = spawn(launch.file, launch.args, { cwd: opts.cwd, env: launch.env, stdio: ["ignore", "pipe", "pipe"], detached: !ON_WINDOWS, windowsHide: true });
     let missing = false;
     const job: Job = { id: `c${this.next++}`, what: opts.what, child, output: "", unread: "", code: null, exit: Promise.resolve() };
     const take = (data: string): void => {
