@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, onAuthRequired, onTaskEvents, subtaskStates, UPLOAD_ACCEPT, uploadBodies, uploadUrl, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary, type UploadInfo } from "./api";
-import { GlobalSpace } from "./annex-global";
 import { Mark, useLook } from "./look";
 import { PreviewPane, taskPreviews } from "./preview-pane";
 import { ShareBox } from "./share-box";
@@ -497,10 +496,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Follows the address, so Back, a reload and links elsewhere in the app all land on the right side. */
-export type Space = "personal" | "global";
-
-export function App({ space }: { space: Space }) {
+export function App() {
   const [needsLogin, setNeedsLogin] = useState(false);
   const [info, setInfo] = useState<Info | null>(null);
   const { name } = useLook();
@@ -668,16 +664,12 @@ export function App({ space }: { space: Space }) {
   if (needsLogin) return <Login onDone={() => { setError(null); setNeedsLogin(false); }} />;
 
   return (
-    <div className={`app view-${view} space-${space}`}>
+    <div className={`app view-${view}`}>
       <header className="topbar">
         <a className="brand" href="#" title="Back to chat">
           <Mark className="mark" />
           <span>{name}</span>
         </a>
-        <div className="space-switch" role="tablist" aria-label="This computer or Annex">
-          <button role="tab" aria-selected={space === "personal"} className={space === "personal" ? "on" : ""} onClick={() => { location.hash = "tasks"; }}>Personal</button>
-          <button role="tab" aria-selected={space === "global"} className={space === "global" ? "on" : ""} onClick={() => { location.hash = "annex"; }}>Annex</button>
-        </div>
         <div className="top-status">
           {running > 0 ? <span className="live"><span className="spinner" /> {running} working</span> : <span className="muted">Idle</span>}
           {waiting > 0 && <span className="waiting">{waiting} waiting for approval</span>}
@@ -693,9 +685,6 @@ export function App({ space }: { space: Space }) {
 
       {error && <div className="banner" role="alert">{error} <button className="ghost" onClick={() => void loadAll()}>Retry</button></div>}
 
-      {space === "global" ? (
-        <GlobalSpace name={name} />
-      ) : (<>
       <nav className="sidebar">
         <button className="new" onClick={() => { setSelected(null); setView("task"); }}>New task</button>
         <ul className="tasklist">
@@ -740,7 +729,6 @@ export function App({ space }: { space: Space }) {
       </main>
 
       <ModelsPanel info={info} models={models} slots={slots} onRefresh={() => void refresh()} refreshing={refreshing} />
-      </>)}
     </div>
   );
 }

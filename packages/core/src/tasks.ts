@@ -24,7 +24,7 @@ import { asksEveryTime, levelOf, toolsAllowed, toolTier, type Tier, type TierLev
 import { JobBrowser, type JobBrowserNews } from "./job-browser.js";
 import type { AddressRules, JobBrowserAccess, JobBrowserSettings } from "./job-browser-policy.js";
 import { JOB_BROWSER_NOTE, jobBrowserTools } from "./job-browser-tools.js";
-import { profileFor } from "./profiles.js";
+import { profileOf } from "./profiles.js";
 import type { Lookup } from "./web-policy.js";
 import { BROWSER_JOB_PREVIEW_NOTE, createPreviewTool, JOB_PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import { findFiles, searchText } from "./tools-extra.js";
@@ -1635,7 +1635,7 @@ export class TaskStore extends EventEmitter {
       this.record(task, `worker ${worker.id}`, stepTier(step), step.tool ?? "tool", step.call, step.ok ? "ok" : `failed: ${step.output.split("\n")[0] ?? ""}`);
       if (!signal.aborted) this.push(task, { type: "tool", at: now(), model: worker.id, call: step.call, ok: step.ok, output: step.output });
     };
-    const profile = profileFor(worker.name);
+    const profile = profileOf(provider, worker.name);
     const explore = exploreTool({ provider, model: worker.name, turn, contextTokens: profile.contextTokens, onStep });
     const browser = this.browserFor(task, signal);
     const browsing = browser ? jobBrowserTools(browser, { seesPictures: seesImages(worker), mayUse: () => this.mayBrowse(task) }) : [];

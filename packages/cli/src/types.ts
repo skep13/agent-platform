@@ -234,6 +234,22 @@ export interface Share {
   expires: string;
 }
 
+export interface NetworkStatus {
+  hub: string;
+  linked: boolean;
+  reachable: boolean;
+  owner?: string | null;
+  emailOk?: boolean;
+  error?: string;
+}
+
+export interface NetworkFix {
+  id: number;
+  status: string;
+  title: string;
+  files: { path: string }[];
+}
+
 export interface PhoneCode {
   name: string;
   address: string;

@@ -9,8 +9,12 @@ export const WAYS: { id: Way; name: string; hint: string }[] = [
 
 export const wayOf = (chat: { mode: "plan" | "build"; auto?: boolean }): Way => (chat.mode === "plan" ? "plan" : chat.auto ? "auto" : "build");
 
-/** How the next session starts: the way the last one was set. */
-export const keptWay = (): Way => WAYS.find((w) => w.id === localStorage.getItem("way"))?.id ?? "build";
+/** Chat and Code each keep their own, so Auto for a project is not Auto for everything. */
+const keyOf = (side: "chat" | "code"): string => (side === "code" ? "way" : "way-chat");
+
+/** How the next one starts: the way the last one was set. */
+export const keptWay = (side: "chat" | "code"): Way => WAYS.find((w) => w.id === localStorage.getItem(keyOf(side)))?.id ?? "build";
+export const keepWay = (side: "chat" | "code", way: Way): void => localStorage.setItem(keyOf(side), way);
 
 export function ModeMenu({ way, disabled, pick }: { way: Way; disabled: boolean; pick: (way: Way) => void }) {
   const now = WAYS.find((w) => w.id === way)!;

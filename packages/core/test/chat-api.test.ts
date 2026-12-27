@@ -380,7 +380,14 @@ describe("shared folder", () => {
       const list = (await (await app.request("/api/files")).json()) as { files: { name: string }[] };
       expect(list.files.map((f) => f.name)).toEqual(["a (2).txt", "a.txt", "escape.txt"]);
       const made = await app.request("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ repo: "shared" }) });
-      expect(await made.json()).toMatchObject({ branch: "", mode: "plan" });
+      const chat = (await made.json()) as { id: string };
+      expect(chat).toMatchObject({ branch: "", mode: "plan", canAct: true });
+      // The owner may let it act there, as in Code, and is still asked. Any other plain folder stays read only.
+      const post = (path: string, body: unknown) => app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      expect((await post(`/api/chats/${chat.id}/mode`, { mode: "build" })).status).toBe(200);
+      const opened = (await (await app.request(`/api/chats/${chat.id}`)).json()) as { chat: { mode: string } };
+      expect(opened.chat.mode).toBe("build");
+      expect(await (await post("/api/chats", { repo: "shared", mode: "build" })).json()).toMatchObject({ mode: "build", canAct: true });
     } finally {
       delete process.env.ANNEX_DROP_DIR;
     }

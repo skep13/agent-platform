@@ -1,5 +1,6 @@
 export * from "./agent.js";
 export * from "./commands.js";
+export * from "./shell-line.js";
 export * from "./context.js";
 export * from "./harness.js";
 export * from "./mask.js";

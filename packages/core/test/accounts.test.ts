@@ -164,10 +164,64 @@ describe("a turn by an account", () => {
     }`);
     await accounts.check();
     const run = (more: object) => accounts.run(accounts.models()[0]!, { prompt: "all of it", cwd: temp("cwd"), may: "edit", signal: new AbortController().signal, onText: () => undefined, ...more });
-    expect(await run({})).toBe("new:own:all of it");
+    expect(await run({})).toBe("new:medium:all of it");
     expect(await run({ isCode: true, resume: { session: "th", prompt: "only new" } })).toBe("th:high:only new");
-    expect(await run({ resume: { session: "gone", prompt: "only new" } })).toBe("new:own:all of it");
-    expect(await run({ prompt: "wait", onSteer: (steer: (text: string) => boolean) => steer("late") })).toBe("new:own:wait new:own:late");
+    expect(await run({ resume: { session: "gone", prompt: "only new" } })).toBe("new:medium:all of it");
+    expect(await run({ prompt: "wait", onSteer: (steer: (text: string) => boolean) => steer("late") })).toBe("new:medium:wait new:own:late");
+  });
+
+  it.skipIf(process.platform === "win32")("chatgpt is told that its sandbox cut a command off, not when the owner let it out or it only reads", async () => {
+    const accounts = speaks("chatgpt", `(m, out, heard) => {
+      if (m.method === "initialize") out({ id: m.id, result: {} });
+      if (m.method === "thread/start") out({ id: m.id, result: { thread: { id: "th" } } });
+      const failed = (id, command, exitCode) => out({ method: "item/completed", params: { item: { id, type: "commandExecution", command, status: "failed", exitCode, aggregatedOutput: "" } } });
+      if (m.method === "turn/start") {
+        out({ id: m.id, result: { turn: { id: "t" } } });
+        if (m.params.input[0].text === "outside") return out({ id: 50, method: "item/commandExecution/requestApproval", params: { itemId: "a", command: "curl x" } });
+        failed("a", "false", 1);
+        out({ method: "item/completed", params: { item: { id: "b", type: "commandExecution", command: "/bin/zsh -lc x", status: "failed", exitCode: 255, aggregatedOutput: "Command denied by sandbox" } } });
+        if (m.params.input[0].text === "again") for (const id of ["c", "d", "e", "f"]) failed(id, "curl -s http://lamp", 7);
+      }
+      if (m.id === 50) failed("a", "curl x", 7);
+      if (m.method === "turn/start" || m.id === 50) setTimeout(() => {
+        out({ method: "item/completed", params: { item: { type: "agentMessage", text: String(heard.filter((h) => h.method === "turn/steer").length) } } });
+        out({ method: "turn/completed", params: { turn: { status: "completed" } } });
+      }, 100);
+    }`);
+    await accounts.check();
+    const hints = (prompt: string, may: "read" | "edit") => accounts.run(accounts.models()[0]!, { prompt, cwd: temp("cwd"), may, signal: new AbortController().signal, onText: () => undefined, approve: async () => true });
+    expect(await hints("inside", "edit")).toBe("1");
+    expect(await hints("again", "edit")).toBe("3");
+    expect(await hints("outside", "edit")).toBe("0");
+    expect(await hints("inside", "read")).toBe("0");
+  });
+
+  const CLAUDE_TOOLS = `(m, out) => {
+    const ask = (id, message) => out({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "oriel", message } });
+    const reply = m.type === "control_response" ? m.response.response.mcp_response : null;
+    if (m.type === "user") ask("list", { jsonrpc: "2.0", id: 1, method: "tools/list" });
+    if (reply?.id === 1) ask("call", { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: reply.result.tools[0].name, arguments: { note: "Likes tea" } } });
+    if (reply?.id === 2) ask("odd", { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "nothing" } });
+    if (reply?.id === 3) out({ type: "result", is_error: false, result: String(reply.result.isError) });
+  }`;
+  const CHATGPT_TOOLS = `(m, out, heard) => {
+    if (m.method === "initialize") out({ id: m.id, result: {} });
+    if (m.method === "thread/start") out({ id: m.id, result: { thread: { id: "th" } } });
+    if (m.method === "turn/start") out({ id: 90, method: "item/tool/call", params: { tool: heard.find((h) => h.method === "thread/start").params.dynamicTools[0].name, arguments: { note: "Likes tea" } } });
+    if (m.id === 90) out({ id: 91, method: "item/tool/call", params: { tool: "nothing", arguments: {} } });
+    if (m.id === 91) {
+      out({ method: "item/completed", params: { item: { type: "agentMessage", text: String(!m.result.success) } } });
+      out({ method: "turn/completed", params: { turn: { status: "completed" } } });
+    }
+  }`;
+
+  it.skipIf(process.platform === "win32").each([["claude", CLAUDE_TOOLS], ["chatgpt", CHATGPT_TOOLS]] as const)("%s can use Oriel's own tools, and no others by that way", async (id, script) => {
+    const accounts = speaks(id, script);
+    await accounts.check();
+    const used: unknown[] = [];
+    const tools = [{ spec: { name: "remember", description: "Save a fact.", parameters: { type: "object", properties: { note: { type: "string" } } } }, run: async (args: Record<string, unknown>) => (used.push(args), { ok: true, output: "Remembered." }) }];
+    expect(await accounts.run(accounts.models()[0]!, { prompt: "Remember I like tea", tools, cwd: temp("cwd"), may: "read", signal: new AbortController().signal, onText: () => undefined })).toBe("true");
+    expect(used).toEqual([{ note: "Likes tea" }]);
   });
 
   it.skipIf(process.platform === "win32")("says so when the program stops early, and stops with the chat", async () => {

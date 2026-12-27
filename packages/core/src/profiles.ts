@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { ProviderConfig } from "./config.js";
+import { knownContext } from "./context-size.js";
 
 /** What the harness should assume about a model family. Wrong guesses cost quality, not safety. */
 export interface ModelProfile {
@@ -33,8 +35,11 @@ function overrides(file: string): { match: RegExp; profile: Partial<ModelProfile
   }
 }
 
-export function profileFor(model: string, file = join(homedir(), ".annex", "profiles.json")): ModelProfile {
+/** `seen`: how much the model's own server says it holds, which beats a guess from its name but not the owner's setting. */
+export function profileFor(model: string, file = join(homedir(), ".annex", "profiles.json"), seen?: number): ModelProfile {
   const base = BUILT_IN.find((b) => b.match.test(model))?.profile ?? DEFAULT_PROFILE;
   const custom = overrides(file).find((o) => o.match.test(model))?.profile ?? {};
-  return { ...base, ...custom };
+  return { ...base, ...(seen === undefined ? {} : { contextTokens: seen }), ...custom };
 }
+
+export const profileOf = (provider: Pick<ProviderConfig, "id" | "baseUrl"> | undefined, model: string): ModelProfile => profileFor(model, undefined, knownContext(provider, model));

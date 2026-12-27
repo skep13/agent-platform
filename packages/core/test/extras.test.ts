@@ -118,6 +118,26 @@ describe("search, find, fetch and todo", () => {
     await expect(tool("search_text").run({ pattern: "x", path: ".." }, ctx(root))).rejects.toThrow();
   });
 
+  it("shows the ends of a long file, says what it left out, and searches that one file", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-long-"));
+    const lines = Array.from({ length: 3000 }, (_, n) => `line ${n + 1} ok`);
+    lines[1499] = "line 1500 FAILED";
+    writeFileSync(join(root, "long.log"), `${lines.join("\n")}\n`);
+    const whole = (await tool("read_file").run({ path: "long.log" }, ctx(root))).output;
+    expect(whole.length).toBeLessThan(12_000);
+    expect(whole).toMatch(/^line 1 ok\n[^]*lines \d+ to \d+ of 3000 left out[^]*line 3000 ok\n$/);
+    const [, from, to] = /lines (\d+) to (\d+)/.exec(whole)!;
+    expect(whole).toContain(`line ${Number(from) - 1} ok\n[`);
+    expect(whole).toContain(`]\nline ${Number(to) + 1} ok`);
+    expect((await tool("read_file").run({ path: "long.log", offset: 1500, limit: 1 }, ctx(root))).output).toContain("FAILED");
+    expect((await tool("search_text").run({ pattern: "FAILED", path: "long.log" }, ctx(root))).output).toBe("long.log:1500: line 1500 FAILED");
+    writeFileSync(join(root, "one-line.json"), "x".repeat(40_000));
+    expect((await tool("read_file").run({ path: "one-line.json" }, ctx(root))).output).toContain("[cut: 10000 more characters]");
+    writeFileSync(join(root, "big.log"), `${"y".repeat(99)}\n`.repeat(11_000) + "needle\n");
+    expect((await tool("search_text").run({ pattern: "needle" }, ctx(root))).output).toContain("not searched, too big: big.log");
+    expect((await tool("search_text").run({ pattern: "needle", path: "big.log" }, ctx(root))).output).toBe("big.log:11001: needle");
+  });
+
   it("finds files by glob", async () => {
     const root = tmp();
     mkdirSync(join(root, "a", "b"), { recursive: true });

@@ -15,6 +15,8 @@ export interface AccountSession {
   seen: number;
   /** What it was last told it may do. */
   may: "read" | "edit" | "auto";
+  /** Which of Oriel's tools it began with. Other ones need a new session. */
+  tools?: string;
 }
 
 export interface SavedSession {

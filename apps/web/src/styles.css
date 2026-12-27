@@ -191,11 +191,6 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 
 /* Personal / Annex switch */
-.space-switch { display: flex; gap: 2px; padding: 3px; border-radius: var(--r); background: var(--raised); border: 1px solid var(--line); }
-.space-switch button { background: none; border: 0; padding: 5px 12px; border-radius: var(--r-sm); color: var(--muted); font-weight: 500; }
-.space-switch button.on { color: #fff; background: var(--accent); }
-.global { grid-column: 1 / -1; grid-row: 3; overflow: auto; }
-.global .hello { max-width: 640px; margin: 80px auto; padding: 0 24px; }
 
 .login { min-height: 100%; display: grid; place-items: center; padding: 16px; }
 .login-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 28px; padding: 32px; }
@@ -210,9 +205,6 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 body { letter-spacing: -0.006em; }
 .topbar { background: var(--panel); padding: 10px 18px; }
 .brand { font-weight: 650; letter-spacing: -0.02em; }
-.space-switch { background: var(--bg); border: 0; border-radius: 999px; padding: 3px; }
-.space-switch button { border-radius: 999px; padding: 6px 14px; }
-.space-switch button.on { background: var(--accent-strong); }
 .new { margin: 14px; padding: 11px 18px; border-radius: 999px; background: var(--accent-strong); border: 0; color: #fff; font-weight: 550; }
 .new:hover { background: var(--accent-base); border: 0; }
 .tasklist button { border-radius: var(--r); padding: 9px 11px; }
@@ -232,7 +224,6 @@ body { letter-spacing: -0.006em; }
 .panel h3 { letter-spacing: .06em; font-weight: 500; }
 .step, .subtask, .result { border-radius: var(--r-lg); }
 .approve { border-radius: 999px; padding: 8px 20px; }
-.global .hello h1 { font-size: 1.75rem; }
 
 /* ---- coding agent: tool output and diffs on the timeline */
 .tool-output { margin: 6px 0 0; padding: 10px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word;
@@ -251,7 +242,7 @@ code, pre, kbd, .mono { font-family: var(--mono); }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 @keyframes ping-soft { 0% { box-shadow: 0 0 0 0 var(--accent-soft); } 100% { box-shadow: 0 0 0 7px transparent; } }
 .you, .agent, .tool, .ask, .note, .step, .subtask, .result { animation: msg-in 420ms var(--ease-out-soft) both; }
-.suggest, .palette, .space-switch button.on { animation: pop-in 220ms var(--ease-spring) both; }
+.suggest, .palette { animation: pop-in 220ms var(--ease-spring) both; }
 .scrim { animation: fade-in 200ms ease-out both; }
 .tc-hello, .hello { animation: rise 520ms var(--ease-out-soft) both; }
 .dot-running, .dot-queued { animation: ping-soft 2s var(--ease-out-soft) infinite; }
@@ -260,28 +251,8 @@ button, .chip, .history .row, .tasklist button { transition: background-color 16
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* Annex tab: Oriel's link to the network */
-.global form input[type="password"] { width: 100%; max-width: 28em; margin: 8px 8px 8px 0; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; font: inherit; outline: none; }
-.global form input[type="password"]:focus { border-color: var(--accent); }
-.global button:not(.ghost), .global .attach { display: inline-flex; align-items: center; min-height: 40px; border: 0; border-radius: 999px; padding: 0 20px; background: var(--accent-strong); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
-.global button:disabled { opacity: 0.45; cursor: default; }
-.global h2 { margin-top: 24px; }
-.annex-run pre { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 12.5px; }
-.annex-list { list-style: none; padding: 0; margin: 0 0 1.5rem; border-top: 1px solid var(--line); }
-.annex-list li { padding: 0.65rem 0; border-bottom: 1px solid var(--line); }
-
-/* The Annex page reads as a page: left-aligned, with the app's own link colour. */
-.global a { color: var(--accent-text); text-underline-offset: 3px; }
-.global .hello { max-width: 46rem; margin: 3rem auto; text-align: left; }
-.global .hello > p { max-width: 40rem; }
-.global .hello h2 { margin: 2.5rem 0 0.5rem; }
-.global .annex-list li { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0 1rem; }
-.space-global .tabs { display: none; }
 @media (max-width: 700px) {
   .topbar { flex-wrap: wrap; row-gap: 6px; height: auto; min-height: 52px; padding-block: 8px; }
-  .global { grid-row: auto; }
-  .global .hello { margin: 1.5rem auto; padding: 0 16px; }
-  .global .annex-list li { grid-template-columns: minmax(0, 1fr); }
 }
 
 .task-preview { --dim: var(--muted); }

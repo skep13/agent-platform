@@ -419,7 +419,7 @@ export function SkillsStore({ fail }: Props) {
   return (
     <>
       <p className="dim">
-        Ready-made skills from the repository. Each one waits for your decision: accept publishes it and makes it installable, reject keeps it hidden. The agent cannot accept anything.
+        Ready-made skills that come with Oriel. Accept one and you can install it. Reject one to hide it. Only you can do this, not the agent.
       </p>
       <input className="field" placeholder="Search the store" value={q} onChange={(ev) => setQ(ev.target.value)} aria-label="Search the store" />
       <div className="store-filters">

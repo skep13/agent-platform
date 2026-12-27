@@ -138,7 +138,7 @@ Open the project. The document, the files and a live preview of any web page are
 ### Can it make something for my own computer?
 Also: oriel handoff hand-off fix script run install machine
 
-Yes. Tick **It's for my own computer** when you write the project. The models write the fix and test what they can in the sandbox. When it is done it waits in Oriel's Annex tab, and Oriel asks you before each step. Annex itself never touches your computer.
+Yes. Tick **It's for my own computer** when you write the project. The models write the fix and test what they can in the sandbox. When it is done, `annex network` lists it on that computer, and Oriel asks you before each step. Annex itself never touches your computer.
 
 ## Tools, sandbox and desktop
 
@@ -184,8 +184,8 @@ You need Node 22 or newer, Git, and a model server such as Ollama. On Linux or a
 ```
 git clone https://github.com/skep13/agent-platform
 cd agent-platform
-git checkout v0.2.0
-sh scripts/install.sh --ref v0.2.0 --service
+git checkout v0.2.1
+sh scripts/install.sh --ref v0.2.1 --service
 ~/.local/bin/annex open
 ```
 
@@ -212,10 +212,10 @@ Yes. Open **Settings**, then **Accounts**. It shows whether Claude, ChatGPT and 
 - You sign in with each company's own program, which has to be installed: Claude Code, Codex (it comes with the ChatGPT app on a Mac) or GitHub's `gh`. Oriel never reads or copies the sign-in.
 - What you ask goes to that company and counts toward your plan's limits. Which models you get, and whether a free plan is enough, is up to them.
 - Oriel never picks these models by itself. You choose one for a chat.
-- They answer live and use their own tools, not Oriel's. In **Allow** you are asked before a command that needs your yes. In **Auto** their own safety check decides. ChatGPT works in a sandbox without a network, and has to ask before it can push or reach another machine.
+- They answer live, with their own tools for files and commands, and with Oriel's memory, skills, chats and jobs. In **Allow** you are asked before a command that needs your yes. In **Auto** their own safety check decides. ChatGPT works in a sandbox without a network, and has to ask before it can push or reach another machine.
 - A chat goes on in one session of their program, so they remember all of it, also after a restart. You can add a message while they work. That session is kept by their program too, and stays there when you delete the chat in Oriel.
 - They follow the project's `AGENTS.md` and `CLAUDE.md`. The connectors you set up in their own apps work here as well.
-- In Code, ChatGPT thinks at least at its "high" level, because its light models otherwise say something is fixed when it isn't. That takes longer and uses more of your plan. Chat keeps the level you chose in ChatGPT.
+- In Code, ChatGPT thinks at least at its "high" level, because its light models otherwise say something is fixed when it isn't. That takes longer and uses more of your plan. In Chat it's at least "medium".
 - Oriel uses OpenAI's sign-in, not the ChatGPT website, so chats from the website don't show up here.
 
 ### Oriel says no model is online
@@ -265,7 +265,7 @@ Also: switch tabs sides coding programming difference separate sessions
 
 The switch at the top of the list has two sides:
 
-- **Chat** is for questions, writing, looking things up and your shared files. Chats are listed by day.
+- **Chat** is for everything that isn't a project: questions, writing, your shared files, your home and your other machines. Chats are listed by day.
 - **Code** is for working on a project. Choose the project first. Its sessions are listed together, with what changed and what was tested.
 
 In Code, Oriel gets instructions made for programming. When it changes a line, it also looks for the same line in the project's other files, and has to deal with those before it says it is done.
@@ -275,18 +275,18 @@ Memory, skills and settings are the same on both sides. Your older chats are on 
 ### Can Oriel work by itself for a long time?
 Also: auto mode allow permission modes alone away hours unattended read only watch
 
-Yes. In **Code**, the button beside the model says how much Oriel may do:
+Yes. The button beside the model says how much Oriel may do. Chat and Code each remember their own:
 
 - **Read only** looks and plans. Nothing changes.
-- **Allow** edits its copy, and asks you before commands that matter. Use it to follow the work closely.
-- **Auto** carries on alone until the work is done. Before a command that reaches outside its copy, the model checks it against what you asked for. It runs, or it is refused and you see why.
+- **Allow** makes changes, and asks you before commands that matter. Use it to follow the work closely.
+- **Auto** carries on alone until the work is done. Before a command that reaches outside its copy, the model checks it against what you asked for. It runs, or it is refused and you see why. Pages on a site you named are opened without a check.
 
-Even in Auto it waits for your yes before some things that can't be undone, such as a forced push, deleting a repository, restarting a machine or using `sudo`. The check is made by a model and can be wrong, so in Auto Oriel may use whatever your account on that computer can reach. Your own files still change only when you apply the work.
+Even in Auto it waits for your yes before some things that can't be undone, such as a forced push, deleting a repository, restarting a machine or using `sudo`. The check is made by a model and can be wrong, so in Auto Oriel may use whatever your account on that computer can reach. In Code, your own files still change only when you apply the work. In Chat it changes the shared files themselves, so Oriel copies that folder to `backups` in its own folder before a chat may first change it, if it is under 200 MB.
 
 ### Can Oriel open pull requests and use SSH?
 Also: github push merge pr branch server remote machine lab homelab keys
 
-Yes, in **Code**. Ask it to push, open a pull request or merge one, or to look at another machine. It uses `git`, GitHub's `gh` and `ssh` on the computer it runs on, with the sign-ins and keys of the account it runs as. Sign in to GitHub once with `gh auth login`; **Settings**, **Accounts** shows whether that worked. For SSH, a machine that you can reach from a terminal without typing a password works.
+Yes. In **Code**, ask it to push, open a pull request or merge one. In **Chat** or **Code**, ask it to look at another machine. It uses `git`, GitHub's `gh` and `ssh` on the computer it runs on, with the sign-ins and keys of the account it runs as. Sign in to GitHub once with `gh auth login`; **Settings**, **Accounts** shows whether that worked. For SSH, a machine that you can reach from a terminal without typing a password works.
 
 In **Allow** you approve each of these commands. If Oriel runs as a separate user on your computer, that user needs its own sign-ins and keys.
 
@@ -308,7 +308,7 @@ Also: attach folder directory open project upload drag drop work in place
 Turn to **Code** and choose **Open a folder**. Or type `/folder`. Go to the folder and choose **Open**. Oriel uses it where it is, so nothing is uploaded or copied into Oriel.
 
 - In a Git repository Oriel can edit. It works on its own copy, and `/apply` puts the changes in your files.
-- In any other folder it can only read.
+- In any other folder it can only read. The shared folder is the exception: there, **Chat** can make changes when you let it.
 
 A chat stays in the folder it started in, so choosing another folder starts a new chat. Your home folder as a whole and hidden folders can't be opened. You open folders on the computer Oriel runs on, not from your phone. For single files, choose **Files** or drop them on the page.
 
@@ -329,7 +329,7 @@ Type `/` to see every command. The ones you'll use most:
 
 - `/plan` makes the chat read only, `/allow` lets it edit and asks you about commands, and `/auto` lets it work alone.
 - `/model` changes the model.
-- `/diff`, `/apply`, `/undo` and `/discard` deal with changes. These, `/plan`, `/allow` and `/auto` show in Code, not in a chat that can only read.
+- `/diff`, `/apply`, `/undo` and `/discard` deal with changes. These show in Code.
 - `/memory`, `/skills` and `/schedule` open those panels.
 - `/learn` offers to keep what you just did as a skill.
 - `/job` hands the work to a job that carries on without you.
@@ -390,7 +390,7 @@ Open **Settings** and choose **Telegram** or **Discord**, then follow the steps 
 Also: connect key token annex tab together both ar_
 
 1. In Annex, open **My models** and choose **Get a key for Oriel**.
-2. In Oriel, type `/annex` in the message box, choose it, and paste the key.
+2. On the computer that runs Oriel, run `annex network link` in a terminal and paste the key.
 
 Your chats can then use Annex's sandbox, desktop and tools. Oriel shows you what it will send and asks every time. Linking doesn't put your model on Annex: the connector does that.
 

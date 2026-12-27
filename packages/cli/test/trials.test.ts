@@ -123,12 +123,12 @@ describe.skipIf(process.platform === "win32")("the Docker trial", () => {
   const COMPOSE_FILES = "-f compose.yaml -f scripts/trials/compose.yaml";
   const DOWN_MS = 1000;
 
-  function fakeDocker({ build, down = "" }: { build: string; down?: string }) {
+  function fakeDocker({ build, down = "", first = "" }: { build: string; down?: string; first?: string }) {
     const bin = mkdtempSync(join(top, "bin-"));
     const log = join(bin, "docker") + ".log";
     const say = (text: string) => `echo ${text} >> '${log}'`;
     writeFileSync(log, "");
-    writeFileSync(join(bin, "docker"), `#!/bin/sh\n${say('"$*"')}\ncase "$*" in\n*" build "*) ${build} ;;\n*" down "*) sleep ${DOWN_MS / 1000}; ${down || say("removed")} ;;\n"image ls "*) echo 0123abcd ;;\nesac\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "docker"), `#!/bin/sh\n${first}\n${say('"$*"')}\ncase "$*" in\n*" build "*) ${build} ;;\n*" down "*) sleep ${DOWN_MS / 1000}; ${down || say("removed")} ;;\n"image ls "*) echo 0123abcd ;;\nesac\n`, { mode: 0o755 });
     return { env: { PATH: `${bin}${delimiter}${process.env.PATH}` }, calls: () => readFileSync(log, "utf8").trim().split("\n") };
   }
 
@@ -170,7 +170,7 @@ describe.skipIf(process.platform === "win32")("the Docker trial", () => {
   }, TRIAL_LIMIT_MS);
 
   it("ends a build that goes on after the stop before it removes anything", async () => {
-    const docker = fakeDocker({ build: `trap 'sleep 0.3; echo build ended >> "$0.log"; exit 143' TERM; while :; do sleep 0.05; done` });
+    const docker = fakeDocker({ first: `trap 'sleep 0.3; echo build ended >> "$0.log"; exit 143' TERM`, build: "while :; do sleep 0.05; done" });
     await stopDuringTheBuild(docker, { signal: "SIGTERM", onlyTheScript: true });
     const calls = docker.calls();
     expect(calls).toContain("build ended");

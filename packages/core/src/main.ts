@@ -25,6 +25,7 @@ import { clearProfiles } from "./job-browser.js";
 import { creatorCheck, type ScheduleCreator, type Scheduler } from "./schedules.js";
 import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
+import { insideRoutes } from "./inside.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
 import { annexTools } from "./annex-tools.js";
@@ -48,6 +49,7 @@ import { readBranchChecks, Watchers } from "./watchers.js";
 import { GitHubApi, NO_TOKEN, readToken } from "./github.js";
 import { discordConnector, telegramConnector } from "./bot-connectors.js";
 import { ConnectorRegistry } from "./connectors.js";
+import { learnContext } from "./context-size.js";
 import { ConnectorService } from "./connector-service.js";
 import { MatrixConnector } from "./matrix.js";
 import { SlackConnector } from "./slack.js";
@@ -248,6 +250,7 @@ const chats = agent
         return look.name;
       },
       turn: thinking.watch(chatTurn),
+      learnContext,
       accounts,
       home: annexHome,
       sandboxDir: agent.sandboxDir,
@@ -369,7 +372,7 @@ const app = createApp(config, registry, tasks, auth, chats, assistant && { ...as
   look,
   thinking,
   ...(webhook ? { webhook } : {}),
-  mounts: [guideRoutes(), accountRoutes(accounts), updateRoutes(updates), providerRoutes({ providers: config.providers, registry, book: providerBook }), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), insideRoutes({ home: annexHome, settings: path ?? "", providers: config.providers, repos: () => tasks.repos(), toolNames: () => (mcp?.tools ?? []).map((t) => t.spec.name) }), accountRoutes(accounts), updateRoutes(updates), providerRoutes({ providers: config.providers, registry, book: providerBook }), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: async () => [...cloudDoctorChecks(config.providers, registry.providers()), ...(await opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }))],
 });
 openApp!(app);

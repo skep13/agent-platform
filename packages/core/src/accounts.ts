@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Hono } from "hono";
+import { FINISH_IT, MAX_PUSHES, saysUnfinished } from "./auto.js";
 import { DEFAULT_DATA_LEVEL } from "./data-policy.js";
 import { delegateEnv, findOnPath, NO_DELEGATE, resolveLaunch } from "./delegates.js";
 import { commandsNeedShield } from "./jail.js";
@@ -11,7 +12,7 @@ import type { AgentMessage } from "./llm.js";
 import { ownerOnly } from "./ops-routes.js";
 import type { Model } from "./registry.js";
 import type { Env, RouteMount } from "./server.js";
-import { clip } from "./tools.js";
+import { clip, describeCall } from "./tools.js";
 
 /**
  * Accounts the owner is signed in to on this computer: Claude, ChatGPT and GitHub. Each is reached through its maker's own program, in its
@@ -119,7 +120,15 @@ export function chatgptModels(home = process.env.CODEX_HOME || join(homedir(), "
   }
 }
 
+/** One of Oriel's own tools, such as its memory. It asks the owner itself when it has to. */
+export interface OwnTool {
+  spec: { name: string; description: string; parameters: Record<string, unknown> };
+  run(args: Record<string, unknown>): Promise<{ ok: boolean; output: string }>;
+}
+
 export interface AccountTurn {
+  /** What it can use of Oriel, besides its own tools. A resumed ChatGPT session keeps those it began with. */
+  tools?: OwnTool[];
   /** Who it is here and what the project asks for. Given with every turn, since the mode can change. */
   system?: string;
   /** For a new session: what the owner says, with what was said before. */
@@ -304,10 +313,33 @@ const ask = (turn: AccountTurn, command: string, reason: string): Promise<boolea
 
 const textOf = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((c: Said) => (typeof c?.text === "string" ? c.text : "")).join("\n") : "");
 
+const OWN_SERVER = "oriel";
+const OWN_PREFIX = `mcp__${OWN_SERVER}__`;
+
+async function runOwn(turn: AccountTurn, name: unknown, args: unknown): Promise<{ ok: boolean; output: string }> {
+  const tool = turn.tools?.find((t) => t.spec.name === name);
+  if (!tool) return { ok: false, output: "There is no such tool." };
+  try {
+    return await tool.run(args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {});
+  } catch (e) {
+    return { ok: false, output: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Claude Code speaks MCP to the program that started it over the same pipe, so no server or port is needed. */
+async function answerMcp(turn: AccountTurn, message: Said): Promise<object> {
+  if (message.method === "initialize") return { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: OWN_SERVER, version: "1" } };
+  // Read only is about files and commands. These change neither, and Claude would hold them back without the hint.
+  if (message.method === "tools/list") return { tools: (turn.tools ?? []).map((t) => ({ name: t.spec.name, description: t.spec.description, inputSchema: t.spec.parameters, annotations: { readOnlyHint: true } })) };
+  if (message.method !== "tools/call") return {};
+  const said = await runOwn(turn, message.params?.name, message.params?.arguments);
+  return { content: [{ type: "text", text: said.output }], isError: !said.ok };
+}
+
 /** Claude Code's stream-json, with its permission questions sent here. */
 function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => void, failed: (why: string) => void): Talk {
   const calls = new Map<string, string>();
-  const nameOf = (tool: string, input: Said = {}): string => String(input.command ?? [tool, input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? ""].join(" ").trim());
+  const nameOf = (tool: string, input: Said = {}): string => tool.startsWith(OWN_PREFIX) ? describeCall(tool.slice(OWN_PREFIX.length), input) : String(input.command ?? [tool, input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? ""].join(" ").trim());
   let hasText = false;
   let given = 0;
   let read = 0;
@@ -315,7 +347,7 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
   const say = (content: string) => (given++, send({ type: "user", message: { role: "user", content } }));
   return {
     start: () => {
-      if (turn.system) send({ type: "control_request", request_id: "start", request: { subtype: "initialize", appendSystemPrompt: turn.system } });
+      if (turn.system || turn.tools?.length) send({ type: "control_request", request_id: "start", request: { subtype: "initialize", ...(turn.system ? { appendSystemPrompt: turn.system } : {}), ...(turn.tools?.length ? { sdkMcpServers: [OWN_SERVER] } : {}) } });
       say(turn.resume?.prompt ?? turn.prompt);
     },
     hear: (m) => {
@@ -340,6 +372,10 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
       } else if (m.type === "control_request") {
         const { tool_name: tool, input, description } = m.request ?? {};
         const answer = (response: object) => send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response } });
+        if (m.request?.subtype === "mcp_message" && m.request.server_name === OWN_SERVER) {
+          const { message } = m.request;
+          return void answerMcp(turn, message ?? {}).then((result) => answer({ mcp_response: { jsonrpc: "2.0", id: message?.id ?? 0, result } }));
+        }
         if (m.request?.subtype !== "can_use_tool") return void send({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error: "not supported" } });
         // A question for the owner belongs in the reply, where they can answer it.
         if (tool === "AskUserQuestion" || tool === "ExitPlanMode") return void answer({ behavior: "deny", message: "Say this in your reply instead." });
@@ -354,6 +390,15 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
   };
 }
 
+/** Codex doesn't tell its model that the sandbox is why a command got no connection, and `curl -s` says nothing at all. */
+const SANDBOX_HINT = 'Note from Oriel, not the owner: that command probably failed because your sandbox has no network. Run it again with two more arguments, exec_command({cmd, sandbox_permissions: "require_escalated", justification: "why"}): without them it fails the same way. Only a failure outside the sandbox says anything about the machine.';
+const MAX_HINTS = 3;
+const looksCutOff = (item: Said): boolean => {
+  if ((item.exitCode ?? 0) === 0) return false;
+  const usesNetwork = /\b(curl|wget|ssh|scp|sftp|rsync|git|gh|ping|nc|npm|pip3?)\b/.test(String(item.command));
+  return /could(n't| not) (resolve|connect)|failed to connect|network is unreachable|operation not permitted|denied by sandbox|error connecting|ENOTFOUND|EPERM/i.test(String(item.aggregatedOutput ?? "")) || (usesNetwork && !item.aggregatedOutput);
+};
+
 /** Codex's app server, which its own apps use: text as it is written, and its questions about commands. */
 function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer: string) => void, failed: (why: string) => void): Talk {
   let answer = "";
@@ -361,6 +406,9 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
   let thread = "";
   let turnId = "";
   let effort: { effort?: string } = {};
+  let hints = 0;
+  let pushes = 0;
+  const askedAbout = new Set<string>();
   let nextId = 10;
   const added = new Map<number, string>();
   const late: string[] = [];
@@ -368,11 +416,13 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
   const START = 1;
   const THREAD = 2;
   const TURN = 3;
+  const HINT = 4;
   return {
-    start: () => send({ id: START, method: "initialize", params: { clientInfo: { name: "oriel", title: "Oriel", version: "0" }, capabilities: null } }),
+    start: () => send({ id: START, method: "initialize", params: { clientInfo: { name: "oriel", title: "Oriel", version: "0" }, capabilities: turn.tools?.length ? { experimentalApi: true } : null } }),
     hear: (m) => {
       const p: Said = m.params ?? {};
       if (m.method === undefined) {
+        if (m.id === HINT) return;
         const text = added.get(m.id);
         if (text !== undefined) {
           added.delete(m.id);
@@ -383,11 +433,14 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
         if (m.id === START) {
           send({ method: "initialized" });
           const limits = { sandbox: turn.may === "read" ? "read-only" : "workspace-write", approvalPolicy: turn.may === "read" ? "never" : "on-request", approvalsReviewer: turn.may === "auto" ? "auto_review" : "user" };
-          send({ id: THREAD, method: turn.resume ? "thread/resume" : "thread/start", params: { ...(turn.resume ? { threadId: turn.resume.session, excludeTurns: true } : {}), cwd: turn.cwd, ...(turn.system ? { developerInstructions: turn.system } : {}), ...limits, ...(model === "default" ? {} : { model }) } });
+          send({ id: THREAD, method: turn.resume ? "thread/resume" : "thread/start", params: { ...(turn.resume ? { threadId: turn.resume.session, excludeTurns: true } : turn.tools?.length ? { dynamicTools: turn.tools.map((t) => ({ type: "function", name: t.spec.name, description: t.spec.description, inputSchema: t.spec.parameters })) } : {}), cwd: turn.cwd, ...(turn.system ? { developerInstructions: turn.system } : {}), ...limits, ...(model === "default" ? {} : { model }) } });
         } else if (m.id === THREAD) {
           thread = String(m.result?.thread?.id);
           turn.onSession?.(thread);
-          if (turn.isCode && ["none", "minimal", "low", "medium"].includes(m.result?.reasoningEffort)) effort = { effort: "high" };
+          // At low effort it gives up on the first failed command.
+          const given = m.result?.reasoningEffort;
+          if ((turn.isCode || turn.may === "auto") && ["none", "minimal", "low", "medium"].includes(given)) effort = { effort: "high" };
+          else if (["none", "minimal", "low"].includes(given)) effort = { effort: "medium" };
           send({ id: TURN, method: "turn/start", params: { threadId: thread, ...effort, input: input(turn.resume?.prompt ?? turn.prompt) } });
         } else if (m.id === TURN) {
           const isFirst = !turnId;
@@ -401,8 +454,14 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
         }
       } else if (m.id !== undefined) {
         if (m.method === "item/commandExecution/requestApproval" || m.method === "item/fileChange/requestApproval") {
+          askedAbout.add(String(p.itemId));
           const command = typeof p.command === "string" ? p.command : m.method.includes("fileChange") ? "Change files outside its copy" : "Use the network";
           void ask(turn, command, p.reason ? `ChatGPT: ${p.reason}` : "ChatGPT asks to run this outside its sandbox.").then((yes) => send({ id: m.id, result: { decision: yes ? "accept" : "decline" } }));
+        } else if (m.method === "item/tool/call") {
+          void runOwn(turn, p.tool, p.arguments).then((said) => {
+            turn.onStep?.({ call: describeCall(String(p.tool), p.arguments ?? {}), ...said });
+            send({ id: m.id, result: { contentItems: [{ type: "inputText", text: said.output }], success: said.ok } });
+          });
         } else send({ id: m.id, error: { code: -32601, message: "not supported" } });
       } else if (m.method === "item/agentMessage/delta") {
         if (speaking && speaking !== p.itemId) turn.onText("\n\n");
@@ -411,6 +470,10 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
       } else if (m.method === "item/completed") {
         const item: Said = p.item ?? {};
         if (item.type === "agentMessage") answer = String(item.text);
+        if (item.type === "commandExecution" && turn.may !== "read" && hints < MAX_HINTS && !askedAbout.has(String(item.id)) && looksCutOff(item)) {
+          hints++;
+          send({ id: HINT, method: "turn/steer", params: { threadId: thread, expectedTurnId: turnId, input: input(SANDBOX_HINT) } });
+        }
         if (item.type === "commandExecution") turn.onStep?.({ call: String(item.command), ok: item.status === "completed" && (item.exitCode ?? 0) === 0, output: String(item.aggregatedOutput ?? "") });
         if (item.type === "fileChange") turn.onStep?.({ call: `edit ${(item.changes ?? []).map((c: Said) => c.path).join(", ")}`, ok: item.status === "completed", output: "" });
       } else if (m.method === "turn/completed") {
@@ -418,7 +481,10 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
         const more = [...late.splice(0), ...added.values()];
         added.clear();
         if (p.turn?.status === "completed" && more.length) send({ id: TURN, method: "turn/start", params: { threadId: thread, input: input(more.join("\n\n")) } });
-        else if (p.turn?.status === "completed") done(answer);
+        else if (p.turn?.status === "completed" && turn.may === "auto" && pushes < MAX_PUSHES && saysUnfinished(answer)) {
+          pushes++;
+          send({ id: TURN, method: "turn/start", params: { threadId: thread, input: input(FINISH_IT) } });
+        } else if (p.turn?.status === "completed") done(answer);
         else failed(String(p.turn?.error?.message ?? p.turn?.status));
       }
     },
@@ -429,7 +495,7 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
 export function turnArgs(id: AccountId, model: string, may: AccountTurn["may"], session?: string): string[] {
   if (id === "claude") {
     const mode = { read: "plan", edit: "acceptEdits", auto: "auto" }[may];
-    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--setting-sources", "user", "--permission-prompt-tool", "stdio", "--permission-mode", mode, "--model", model, ...(session ? ["--resume", session] : [])];
+    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--setting-sources", "user", "--permission-prompt-tool", "stdio", "--permission-mode", mode, "--allowedTools", `${OWN_PREFIX}*`, "--model", model, ...(session ? ["--resume", session] : [])];
   }
   if (id === "chatgpt") return ["app-server"];
   throw new Error("That account has no models.");

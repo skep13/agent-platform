@@ -3,7 +3,37 @@
 What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
 change between versions. Newest first.
 
-## Unreleased
+## 0.2.1 · 2026-12-27
+
+### Oriel
+
+- **Chat can act.** A chat no longer only reads. It can change your shared files, run commands and reach your other machines, with the same
+  **Read only**, **Allow** and **Auto** as Code. New chats start in **Allow**, which asks you first. The shared folder is copied before a chat may
+  first change it.
+- **ChatGPT keeps going when its sandbox is in the way.** A command that got no connection only because of the sandbox is asked for again outside
+  it. ChatGPT also thinks at least at "medium" in Chat.
+- **No Annex in the app.** The page, the switch and the `/annex` command are gone from Oriel, and Help is about Oriel only. Linking the two is now
+  a terminal command: `annex network link`. `annex network` lists fixes made in Annex for your computer and starts them.
+- **Claude and ChatGPT know what Oriel knows.** A chat with either account now has your notes and skills, can remember and forget, search earlier
+  chats, set up jobs and use Oriel's connectors, like any other model.
+- **Long commands go on in the background.** With a local model, a server or a long build no longer holds Oriel up: after a minute it carries on
+  by itself, and Oriel can look at it, wait for it or stop it. What still runs at the end is said.
+- **Ordinary shell lines work.** Local models can use pipes, `&&` and redirects. A line made only of harmless programs runs; any other is shown
+  to you whole, or checked in Auto.
+- **Auto waits for you less.** It opens sites you named, and the safety check decides about other pages and searches instead of stopping to ask.
+  When the model says part of the work isn't finished, Auto has it finish.
+- **A look before it says it's done.** In a chat on Auto, Oriel shows the model which files it made, changed or removed and how they begin, to hold
+  against what you asked for. The safety check now sees what was done before a command, and everyday work on the folder's own files skips it.
+- **Your command, as you wrote it.** If you name a command that should work, Auto has the model run exactly that after its last change, not a version of it from another folder.
+- **Your data stays yours.** When code and data disagree, Oriel fixes the code instead of rewriting the data to suit it.
+- **Files keep their ending.** A file written anew keeps the line break it ended with, and a table made without its headings is pointed out.
+- **Auto knows when a server said no.** A booking or request that was turned down is no longer taken for one that went through, so the next try isn't blocked.
+- **Nothing left running by accident.** What a command leaves behind is stopped when it ends, and the model is told how to keep a program running.
+- **Long files show their start and end.** Local models no longer read a whole log to find one line, which took minutes.
+- **It uses all the memory your model has.** Oriel asks the model's server how much it holds instead of guessing from the name, so long work
+  isn't summarised too early. A setting of your own in `profiles.json` still comes first.
+- **Everything it uses, in the app.** **Settings**, **Everything it uses** shows word for word what each chat starts with, the instructions of each
+  project, model servers, connectors, machines and which keys are saved. Keys show by name only.
 
 ## 0.2.0 · 2026-12-27
 

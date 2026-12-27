@@ -22,12 +22,15 @@ export function guideTool(name = "Oriel"): Tool {
   };
 }
 
+/** The app is about Oriel: what the guide says of Annex is on Annex's own help page, and read_guide still finds it. */
+const inApp = entries.filter((e) => e.topic === "Start with Oriel" && e.id !== "how-do-i-link-oriel-to-annex");
+
 /** The guide for the Help page. With ?q= it returns only the answers to that question. */
 export function guideRoutes(): RouteMount {
   return (app) => {
     app.get("/api/guide", (c) => {
       const q = c.req.query("q")?.trim().slice(0, 300);
-      return c.json({ entries: (q ? findAnswers(entries, q) : entries).map(({ id, topic, title, body }) => ({ id, topic, title, body })) });
+      return c.json({ entries: (q ? findAnswers(inApp, q) : inApp).map(({ id, topic, title, body }) => ({ id, topic, title, body })) });
     });
   };
 }

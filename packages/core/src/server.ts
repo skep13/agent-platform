@@ -24,7 +24,7 @@ import { readYou, writeYou, YOU_LIMITS } from "./you.js";
 import { LOGO_PATH, Look, pageWithLook } from "./look.js";
 import { lookInFolder } from "./folders.js";
 import { mountLook } from "./look-routes.js";
-import { profileFor } from "./profiles.js";
+import { profileOf } from "./profiles.js";
 import type { ThinkingSeen } from "./thinking.js";
 import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
 import { ScheduleError } from "./schedules.js";
@@ -628,7 +628,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   const modelViews = () =>
     registry.list().map((m) => {
       const thinks = extras.thinking?.of(m.id);
-      return { ...m, contextTokens: profileFor(m.name).contextTokens, ...(thinks === undefined ? {} : { thinks }) };
+      return { ...m, contextTokens: profileOf(registry.provider(m.provider), m.name).contextTokens, ...(thinks === undefined ? {} : { thinks }) };
     });
 
   app.get("/api/models", (c) => c.json({ models: modelViews(), slots: registry.slots() }));

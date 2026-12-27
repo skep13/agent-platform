@@ -1,7 +1,8 @@
 import { execFile, type ExecFileException } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { classifyCommand, clip, fail, headTail, int, ok, str, type Tool as LoopTool, type ToolContext as LoopToolContext, type ToolResult } from "@agent-platform/agents";
+import { asShell, classifyCommand, clip, fail, headTail, int, isOrdinaryLine, ok, publishReason, splitCommand, str, type CommandClass, type Tool as LoopTool, type ToolContext as LoopToolContext, type ToolResult } from "@agent-platform/agents";
+import type { Background } from "./background.js";
 import { CONTAINER_PROGRAM, CONTAINER_SOCKET_FOLDER, containerName, NO_CONTAINER_GIT, removeContainer, runArgs, startRuntime, type JobContainer } from "./containers.js";
 import { captureHardenedGit, holdGitIn, NO_SUBMODULE_RECURSION, watchGitFilesDuring, type GitRun, type HardenedGitOptions } from "./git-hardening.js";
 import { commandsNeedShield, holdsAStore, isKeptFromCommands, jail, jailAvailable, NO_JAIL, NO_SHIELD, refuseWithoutStoreList, shield, ShieldRefused } from "./jail.js";
@@ -17,6 +18,10 @@ export type ToolContext = LoopToolContext<JobContainer>;
 export type Tool = LoopTool<JobContainer>;
 
 export const READ_CHARS = 30_000;
+/** A longer file shows its two ends first: a model at home takes minutes over a few long logs, and mostly needs a few lines of them. */
+const WHOLE_CHARS = 16_000;
+const START_CHARS = 9_000;
+const END_CHARS = 2_000;
 const WRITE_CHARS = 200_000;
 const LIST_LIMIT = 300;
 const OUTPUT_CHARS = 8_000;
@@ -167,12 +172,23 @@ function runHostGit(root: string, args: string[], options: HardenedGitOptions): 
   });
 }
 
-export function runProgram(words: string[], ctx: ToolContext, given?: RunWithSecret): Promise<ToolResult> {
+export function runProgram(words: string[], ctx: ToolContext, given?: RunWithSecret, going?: { background: Background; inBackground: boolean }): Promise<ToolResult> {
   const runner = runnerOrRefusal(words, ctx, given);
   const timeoutMs = given?.timeoutMs ?? ctx.commandTimeoutMs;
   const hide = ctx.hide ?? ((text: string) => text);
   if ("refused" in runner) return Promise.resolve({ ...fail(runner.refused), ran: false });
   const { launch } = runner;
+  if (going && !launch.container && !launch.hardenedGit) {
+    return going.background.start(launch, {
+      what: commandText(words),
+      cwd: ctx.root,
+      waitMs: Math.min(FOREGROUND_MS, timeoutMs),
+      inBackground: going.inBackground,
+      signal: ctx.signal,
+      clean: (text) => hide(text.replace(REFUSED_CACHE_OF_APPLES_TOOLS, "").trim()),
+      ...(launch.canReachAStore ? { onStart: (child, stop) => noteUnshielded(commandText(words), child, stop) } : {}),
+    });
+  }
   return new Promise<ToolResult>((resolveFinished) => {
     let cutShort = false;
     const resolveResult = (result: ToolResult) => {
@@ -224,10 +240,26 @@ const listFiles: Tool = {
   },
 };
 
+function ends(text: string): string {
+  if (text.length <= WHOLE_CHARS) return text;
+  const lines = text.split("\n");
+  const total = text.endsWith("\n") ? lines.length - 1 : lines.length;
+  const upTo = (from: string[], most: number): number => {
+    let size = 0;
+    const at = from.findIndex((line) => (size += line.length + 1) > most);
+    return at === -1 ? from.length : at;
+  };
+  const first = upTo(lines, START_CHARS);
+  const last = upTo([...lines].reverse(), END_CHARS);
+  // One very long line has no lines to leave out.
+  if (first === 0 || first + last >= lines.length) return clip(text, READ_CHARS);
+  return `${lines.slice(0, first).join("\n")}\n[… lines ${first + 1} to ${lines.length - last} of ${total} left out: search_text finds lines in them, offset and limit read them …]\n${lines.slice(lines.length - last).join("\n")}`;
+}
+
 const readFile: Tool = {
   spec: {
     name: "read_file",
-    description: "Read a text file. Long files are cut; use offset and limit (in lines) to read further.",
+    description: "Read a text file. Of a long file you get the start and the end: find what matters with search_text, or read on with offset and limit (in lines).",
     parameters: {
       type: "object",
       properties: {
@@ -246,7 +278,7 @@ const readFile: Tool = {
     const text = ctx.hide?.(read) ?? read;
     const offset = int(args, "offset");
     const limit = int(args, "limit");
-    if (offset === undefined && limit === undefined) return ok(clip(text, READ_CHARS) || "(empty file)");
+    if (offset === undefined && limit === undefined) return ok(ends(text) || "(empty file)");
     const lines = text.split("\n");
     const start = Math.max(1, offset ?? 1);
     const picked = lines.slice(start - 1, limit === undefined ? undefined : start - 1 + limit);
@@ -262,10 +294,12 @@ const writeFile: Tool = {
   },
   async run(args, ctx) {
     const file = resolveInside(ctx.root, str(args, "path"));
-    const content = str(args, "content");
+    let content = str(args, "content");
     if (content.length > WRITE_CHARS) return fail(`That file is longer than ${WRITE_CHARS} characters.`);
     if (existsSync(file) && statSync(file).isDirectory()) return fail("That is a folder.");
     mkdirSync(dirname(file), { recursive: true });
+    // Models leave out the line break at the end, which the file had for a reason: programs count and join lines by it.
+    if (content && !content.endsWith("\n") && existsSync(file)) content += /\r?\n$/.exec(readFileSync(file, "utf8"))?.[0] ?? "";
     writeFileSync(file, content);
     return ok(`Wrote ${shown(ctx.root, file)} (${content.length} characters).`);
   },
@@ -387,23 +421,85 @@ const editFile: Tool = {
   },
 };
 
-const runCommand: Tool = {
-  spec: {
-    name: "run_command",
-    description:
-      "Run one program in the project folder and see its output, for example \"npm test\" or \"python3 -m pytest\". There is no shell: no pipes, redirects, && or $variables. Only some programs are allowed; the error lists them.",
-    parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
-  },
-  async run(args, ctx) {
-    const command = str(args, "command");
-    const { words, tier, reason } = classifyCommand(command, ctx.policy);
-    if (reason !== null) {
-      if (!ctx.approve) throw new Error(reason);
-      if (!(await ctx.approve({ command, reason, tier, program: true }))) return { ...fail(`The owner did not approve "${command}". Use an allowed program or change approach.`), ran: false };
-    }
-    return runProgram(words, ctx);
-  },
-};
+interface RunCommandOptions {
+  /** Where commands that take long go on. Without it a command is stopped when its time is up. */
+  background?: Background;
+  /** Why the last command was refused, when a check refused it and not the owner. */
+  whyNot?: () => string | undefined;
+}
+
+const ONE_PROGRAM = 'Run one program in the project folder and see its output, for example "npm test" or "python3 -m pytest".';
+const NO_SHELL = "There is no shell: no pipes, redirects, && or $variables. Only some programs are allowed; the error lists them.";
+const WITH_SHELL = "A shell line with pipes, && or redirects works too. The owner may be asked first about anything unusual, so keep to plain commands where they do.";
+const LONG_ONES = "A command that takes long goes on in the background; for a server, set background to true so you can try it out.";
+const FOREGROUND_MS = 60_000;
+const HAS_SHELL = process.platform !== "win32";
+
+/** The line as it should run, and what to ask first, if anything. Someone has to be there to be asked. */
+function readLine(command: string, ctx: ToolContext): { words: string[]; ask?: { command: string; tier: CommandClass["tier"]; reason: string } } {
+  let plainly: CommandClass;
+  try {
+    plainly = classifyCommand(command, ctx.policy);
+  } catch (e) {
+    // Git keeps its own rules: a line that is one git command is told what to change.
+    if (!HAS_SHELL || !ctx.approve || !command.trim() || (programName(command.trim().split(/\s+/)[0]!) === "git" && !hasShellSyntax(command))) throw e;
+    const own = withoutOwnFolder(command, ctx.root);
+    if (own !== command) return readLine(own, ctx);
+    const words = ["sh", "-c", command];
+    if (isOrdinaryLine(command, ctx.policy)) return { words };
+    const { tier, reason } = classifyCommand(asShell(command), ctx.policy);
+    return { words, ask: { command: asShell(command), tier: tier === "allowlisted" ? "outside" : tier, reason: tier === "publish" && reason ? publishReason(command) : "It is a shell line, or it uses something outside this folder." } };
+  }
+  const { words, tier, reason } = plainly;
+  return reason === null ? { words } : { words, ask: { command, tier, reason } };
+}
+
+function hasShellSyntax(command: string): boolean {
+  try {
+    splitCommand(command);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** Models often write the folder they are in as a full path. */
+function withoutOwnFolder(command: string, root: string): string {
+  return [...new Set([realpathSync(root), root])].reduce((line, folder) => line.replace(new RegExp(`(^|[\\s'"=])${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/?)(?=([\\s'"]|$)?)`, "g"), (whole, before: string, slash: string, end: string | undefined) => (end !== undefined ? `${before}.` : slash ? before : whole)), command);
+}
+
+export function createRunCommand({ background, whyNot }: RunCommandOptions = {}): Tool {
+  return {
+    spec: {
+      name: "run_command",
+      description: background ? `${ONE_PROGRAM} ${HAS_SHELL ? WITH_SHELL : NO_SHELL} ${LONG_ONES}` : `${ONE_PROGRAM} ${NO_SHELL}`,
+      parameters: {
+        type: "object",
+        properties: { command: { type: "string" }, ...(background ? { background: { type: "boolean", description: "Leave it running and carry on, for a server or a watcher." } } : {}) },
+        required: ["command"],
+      },
+    },
+    async run(args, ctx) {
+      const command = str(args, "command");
+      const line = background ? readLine(command, ctx) : plainLine(command, ctx);
+      if (line.ask) {
+        if (!ctx.approve) throw new Error(line.ask.reason);
+        if (!(await ctx.approve({ ...line.ask, program: true }))) {
+          const why = whyNot?.();
+          return { ...fail(why === undefined ? `The owner did not approve "${command}". Use an allowed program or change approach.` : `The safety check did not allow "${command}". ${why} Do it in a way that meets this, or leave it and say so at the end.`), ran: false };
+        }
+      }
+      return runProgram(line.words, ctx, undefined, background && { background, inBackground: args.background === true });
+    },
+  };
+}
+
+function plainLine(command: string, ctx: ToolContext): ReturnType<typeof readLine> {
+  const { words, tier, reason } = classifyCommand(command, ctx.policy);
+  return reason === null ? { words } : { words, ask: { command, tier, reason } };
+}
+
+const runCommand = createRunCommand();
 
 export const TOOLS: Tool[] = [listFiles, readFile, writeFile, editFile, runCommand];
 

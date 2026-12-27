@@ -84,6 +84,8 @@ export function toolLook(name: string, input: string): Look {
       return { icon: "pencil", doing: `Editing${a}`, done: `Edited${a}` };
     case "run_command":
       return { icon: "terminal", doing: `Running${a}`, done: `Ran${a}` };
+    case "check_command":
+      return { icon: "terminal", doing: "Looking at a command in the background", done: "Looked at a command in the background" };
     case "search_text":
       return { icon: "search", doing: `Searching files for${q}`, done: `Searched files for${q}` };
     case "find_files":

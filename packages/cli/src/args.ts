@@ -4,6 +4,7 @@ import type { EvalSkill } from "./eval-command.js";
 import { UsageError } from "./errors.js";
 import { checkSetupFlags, type SetupCommand } from "./tunnel.js";
 import { buildRunCommand, RUN_USAGE, runFlagsGiven, type RunCommand } from "./run-args.js";
+import { NETWORK_ACTIONS, type NetworkAction, type NetworkCommand } from "./network-args.js";
 import { buildSecretCommand, SECRET_USAGE, secretFlagsGiven, type SecretCommand, type SecretFlags } from "./secret-args.js";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:4400";
@@ -88,6 +89,11 @@ Commands:
                                 works once, for five minutes (owner only). The phone gets
                                 a named token; end it with token revoke <name>.
                                 --address picks one of the core's addresses
+  network                       Show the link to Annex and the fixes made there for this computer
+  network link | unlink         Link to your Annex account (asks for the key), or end the link
+  network run <id>              Start one of those fixes; it asks before every step
+  network worked|failed|decline <id>
+                                Tell Annex how it went, or that you don't want it
   project                       List projects (a named token sees only those it is granted)
   project new <id> [--name <text>] [--repo <name>] [--data <level>]
                                 Make a project: its own notes, approval rules, data level
@@ -204,6 +210,7 @@ export type Command =
   | { name: "uninstall"; system: boolean; print: boolean; purge: boolean }
   | { name: "share"; id: string; days?: number; yes: boolean }
   | { name: "shares" }
+  | NetworkCommand
   | { name: "phone"; phoneName?: string; address?: string }
   | { name: "unshare"; id: string }
   | { name: "doctor" }
@@ -607,6 +614,17 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "phone": {
       const [phoneName] = positionals.length ? exactly(positionals, ["name"], name) : [];
       return { name, ...(phoneName === undefined ? {} : { phoneName: nonBlank(phoneName, "phone name") }), ...(flags.address === undefined ? {} : { address: nonBlank(flags.address, "address") }) };
+    }
+    case "network": {
+      const [action = "status", ...rest] = positionals;
+      if (!NETWORK_ACTIONS.includes(action as NetworkAction)) throw new UsageError(`network takes ${NETWORK_ACTIONS.join(", ")}, got "${action}"`);
+      if (["status", "link", "unlink"].includes(action)) {
+        exactly(rest, [], `network ${action}`);
+        return { name, action: action as NetworkAction };
+      }
+      const [id] = exactly(rest, ["id"], `network ${action}`);
+      if (!WHOLE_NUMBER.test(id!)) throw new UsageError(`network ${action} needs the fix's number, got "${id}"`);
+      return { name, action: action as NetworkAction, fix: Number(id) };
     }
     case "shares":
       exactly(positionals, [], name);

@@ -25,7 +25,7 @@ function describe(secret: StoredSecret): string {
   return printable([secret.name, ...lines.map((line) => `  ${line}`)].join("\n"));
 }
 
-function refuseInClear(server: string): void {
+export function refuseInClear(server: string): void {
   if (server.startsWith("https:") || isLoopbackServer(server)) return;
   throw new RequestError(`${server} is not https, so the value would cross the network in clear. Nothing was sent. Use the server's https address, or run this on the server itself.`);
 }
