@@ -7,6 +7,7 @@ import { FolderPicker, PlaceMenu, recentFolders, rememberFolder } from "./place"
 import { UpdatesPanel } from "./updates-panel";
 import { initialOf, YouPanel } from "./you-panel";
 import { Settings, SETTINGS_PANELS, type SettingsPanel } from "./settings-panel";
+import { groupsOf, sideOf, type Side } from "./sides";
 import { blocksOf, doingNow, Steps } from "./steps";
 import { Icon } from "./tool-look";
 import { Working } from "./working";
@@ -29,13 +30,21 @@ const pairingFailed = () => sessionStorage.getItem("pairing") === "failed";
 interface Command {
   name: string;
   hint: string;
+  /** Only does something where there is a copy to change: in Code, or a shared folder that is a repository. */
+  changes?: true;
   run: (arg: string) => void | Promise<void>;
 }
 
 const IDEAS = [
   ["Summarise my files", "Read the shared files and summarise what each one is."],
   ["Find a problem", "Look through the shared files and tell me about anything that looks wrong."],
-  ["Plan some work", "Read the project and propose a short plan before changing anything: "],
+  ["Look something up", "Search the web and tell me, with where it came from: "],
+];
+
+const CODE_IDEAS = [
+  ["Fix a bug", "Find and fix this bug, and look for the same mistake elsewhere: "],
+  ["Add something", "Add this to the project, with tests: "],
+  ["Explain the project", "Read the project and explain how it is put together."],
 ];
 
 /** What a new install shows until chat can work: what is ready, what is missing, and the lines to add. */
@@ -74,6 +83,7 @@ export function Chat() {
   const [chats, setChats] = useState<Summary[]>([]);
   const [files, setFiles] = useState<SharedFile[]>([]);
   const [folder, setFolder] = useState("");
+  const folderRef = useRef(folder);
   const [you, setYou] = useState<{ name: string; callMe: string } | null>(null);
   const [models, setModels] = useState<Model[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
@@ -108,7 +118,10 @@ export function Chat() {
   const [folders, setFolders] = useState(recentFolders);
   /** Whether folders outside the list can be opened: only on the computer the core runs on. */
   const [canOpen, setCanOpen] = useState(false);
-  const chosen = repos.some((r) => r.path === place) || (canOpen && folders.includes(place)) ? place : "";
+  /** Chat works on the shared files, Code on a project. Remembered in this browser. */
+  const [side, setSide] = useState<Side>(() => (localStorage.getItem("side") === "code" ? "code" : "chat"));
+  const picked = repos.some((r) => r.path === place) || (canOpen && folders.includes(place)) ? place : "";
+  const chosen = side === "code" ? picked : "";
   const [page, setPage] = useState<{ url: string; title: string } | null>(null);
   const [browserWait, setBrowserWait] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Preview[]>([]);
@@ -144,6 +157,7 @@ export function Chat() {
     setChats(c.chats);
     setFiles(f.files);
     setFolder(f.folder);
+    folderRef.current = f.folder;
   }, []);
 
   useEffect(() => {
@@ -193,6 +207,16 @@ export function Chat() {
   const linesOf = (messages: { role: string; text: string; output?: string }[]) =>
     messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text }));
 
+  const keepSide = (to: Side) => {
+    setSide(to);
+    localStorage.setItem("side", to);
+  };
+  const turnTo = (to: Side) => {
+    if (to === side) return;
+    if (open) blank();
+    keepSide(to);
+  };
+
   const show = async (id: string) => {
     const mine = ++opening.current;
     stream.current?.close();
@@ -206,6 +230,7 @@ export function Chat() {
     const view = await call<{ chat: Summary; messages: { role: string; text: string; output?: string }[]; since: number; previews?: Preview[] }>(`/api/chats/${id}`);
     if (mine !== opening.current) return;
     setOpen(view.chat);
+    keepSide(sideOf(view.chat.repo, folderRef.current));
     setPreviews(view.previews ?? []);
     setPreviewId(null);
     setPanel((p) => (p === "preview" ? null : p));
@@ -311,6 +336,7 @@ export function Chat() {
   /** A chat stays where it started, so choosing another place begins a new one there. */
   const workIn = (path: string) => {
     if (open) blank();
+    keepSide(path ? "code" : "chat");
     setPlace(path);
     localStorage.setItem("place", path);
     input.current?.focus();
@@ -354,18 +380,18 @@ export function Chat() {
     await refresh().catch(fail);
   };
 
-  const commands: Command[] = [
+  const all: Command[] = [
     { name: "new", hint: "Start a new chat", run: blank },
-    { name: "code", hint: "New chat on the project", run: () => start(chosen || undefined).then(() => undefined, fail) },
-    { name: "plan", hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
-    { name: "build", hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
+    { name: "code", hint: "New session on the project", run: () => start(chosen || undefined).then(() => undefined, fail) },
+    { name: "plan", changes: true, hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
+    { name: "build", changes: true, hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
     { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
     { name: "folder", hint: "Open a folder to work in", run: browse },
     { name: "files", hint: "Show shared files", run: () => setPanel("files") },
-    { name: "diff", hint: "Review changes", run: () => setPanel("changes") },
-    { name: "apply", hint: "Merge the changes", run: apply },
-    { name: "undo", hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
-    { name: "discard", hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
+    { name: "diff", changes: true, hint: "Review changes", run: () => setPanel("changes") },
+    { name: "apply", changes: true, hint: "Merge the changes", run: apply },
+    { name: "undo", changes: true, hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
+    { name: "discard", changes: true, hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
     { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
     { name: "preview", hint: "Show what the agent made", run: () => setPanel("preview") },
     { name: "job", hint: "Hand this off to a queued job", run: (arg) => act("handoff", arg ? { request: arg } : {}, "Handed off to a job.") },
@@ -391,6 +417,9 @@ export function Chat() {
     { name: "tasks", hint: "Task board", run: () => void (location.hash = "tasks") },
   ];
 
+  const canChange = open ? open.branch !== "" : side === "code";
+  const commands = all.filter((c) => canChange || !c.changes);
+
   const run = (c: Command, arg = "") => {
     setText("");
     setPalette(null);
@@ -415,13 +444,13 @@ export function Chat() {
 
   const send = async () => {
     const message = text.trim();
-    if (!message || needsSetup) return;
+    if (!message || needsSetup || needsProject) return;
     const typed = /^\/(\S+)\s*(.*)$/.exec(message);
     if (typed && busy) return setNotice("Commands wait until it has finished. Plain messages reach it while it works.");
     if (typed) {
       const c = commands.find((x) => x.name === typed[1]);
       if (c) return run(c, typed[2]);
-      return setNotice(`No command /${typed[1]}. Type / to see them.`);
+      return setNotice(all.some((x) => x.name === typed[1]) ? `/${typed[1]} is for changes to a project. Turn to Code for that.` : `No command /${typed[1]}. Type / to see them.`);
     }
     if (sending.current) return; // a second Enter before the first is through would send it twice
     sending.current = true;
@@ -501,13 +530,13 @@ export function Chat() {
   };
 
   const groups = useMemo(() => {
-    const out = new Map<string, Summary[]>();
-    for (const c of chats.filter((c) => `${c.title} ${folderName(c.repo)}`.toLowerCase().includes(search.toLowerCase()))) {
-      const day = dayOf(c.updated);
-      out.set(day, [...(out.get(day) ?? []), c]);
-    }
-    return [...out];
-  }, [chats, search]);
+    const found = chats.filter((c) => `${c.title} ${folderName(c.repo)}`.toLowerCase().includes(search.toLowerCase()));
+    return groupsOf(found, side, folder);
+  }, [chats, search, side, folder]);
+  /** Work under way on the side that is not shown, so it isn't missed. */
+  const busyElsewhere = chats.some((c) => c.status !== "idle" && sideOf(c.repo, folder) !== side);
+  /** Code needs a project before anything can be asked. */
+  const needsProject = side === "code" && !open && !chosen;
 
   if (signedOut)
     return (
@@ -554,25 +583,33 @@ export function Chat() {
         <div className="rail-brand">
           <Mark /> <span>{name}</span>
         </div>
-        <button className="primary" onClick={blank}>＋ New chat</button>
-        <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
+        <div className="sides" role="group" aria-label="Chat or Code">
+          {(["chat", "code"] as const).map((s) => (
+            <button key={s} aria-pressed={side === s} className={side === s ? "tc-on" : ""} onClick={() => turnTo(s)}>
+              {s === "chat" ? "Chat" : "Code"}
+              {busyElsewhere && side !== s && <span className="tool-dot tc-live" title="Working" />}
+            </button>
+          ))}
+        </div>
+        <button className="primary" onClick={blank}>＋ {side === "code" ? "New session" : "New chat"}</button>
+        <input className="search" placeholder={side === "code" ? "Search sessions" : "Search chats"} value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
         <nav className="history">
           {groups.map(([day, list]) => (
-            <section key={day}>
+            <section key={`${day} ${list[0]!.repo}`}>
               <h2>{day}</h2>
               {list.map((c) => (
                 <div key={c.id} className={`row ${open?.id === c.id ? "tc-on" : ""}`}>
                   <button className="row-open" onClick={() => show(c.id).catch(fail)}>
                     {c.status !== "idle" && <span className="tool-dot tc-live" />}
                     <span>{c.title}</span>
-                    <small>{folderName(c.repo)}</small>
+                    {side === "code" && <small>{dayOf(c.updated)}</small>}
                   </button>
                   <button className="row-delete" onClick={() => void remove(c)} aria-label={`Delete ${c.title}`}>✕</button>
                 </div>
               ))}
             </section>
           ))}
-          {!groups.length && <p className="dim">{search ? "No match." : "No chats yet."}</p>}
+          {!groups.length && <p className="dim">{search ? "No match." : side === "code" ? "No sessions yet." : "No chats yet."}</p>}
         </nav>
         <div className="rail-links">
           <a href="#tasks"><Icon name="list" size={18} /> Tasks</a>
@@ -585,7 +622,7 @@ export function Chat() {
         <header className="head">
           <button className="menu-button" onClick={() => setMenu(!menu)} aria-label="Chats">☰</button>
           <div className="head-title">
-            <strong>{open?.title ?? "New chat"}</strong>
+            <strong>{open?.title ?? (side === "code" ? "New session" : "New chat")}</strong>
             {open && <small>{folderName(open.repo)}{open.branch ? ` · ${open.branch}` : " · read only"}</small>}
           </div>
           {open && previews.length > 0 && panel !== "preview" && (
@@ -616,9 +653,30 @@ export function Chat() {
                     <button className="primary" onClick={() => setPanel("models")}>Connect a model</button>
                   </div>
                 )}
-                <p>Drop files anywhere, then ask. Type <kbd>/</kbd> for commands and <kbd>@</kbd> to point at a file.</p>
-                <div className="ideas">
-                  {IDEAS.map(([title, prompt]) => (
+                {side === "code" ? (
+                  <p>{chosen ? <>Working on <b>{folderName(chosen)}</b>. {name} edits a copy and shows what was tested before you apply it.</> : "Which project should we work on?"}</p>
+                ) : (
+                  <p>Drop files anywhere, then ask. Type <kbd>/</kbd> for commands and <kbd>@</kbd> to point at a file.</p>
+                )}
+                {needsProject && (
+                  <div className="ideas projects">
+                    {[...repos.filter((r) => r.path !== folder).map((r) => [r.path, r.name] as const), ...(canOpen ? folders.filter((f) => !repos.some((r) => r.path === f)).map((f) => [f, folderName(f)] as const) : [])].map(([path, title]) => (
+                      <button key={path} onClick={() => workIn(path)}>
+                        <b>{title}</b>
+                        <small>{path}</small>
+                      </button>
+                    ))}
+                    {canOpen && (
+                      <button onClick={browse}>
+                        <b>Open a folder…</b>
+                        <small>It is used where it is. Editing needs a git repository.</small>
+                      </button>
+                    )}
+                    {!canOpen && !repos.some((r) => r.path !== folder) && <p>Open a project on the computer {name} runs on, and it shows here.</p>}
+                  </div>
+                )}
+                <div className="ideas" hidden={needsProject}>
+                  {(side === "code" ? CODE_IDEAS : IDEAS).map(([title, prompt]) => (
                     <button key={title} onClick={() => (setText(prompt!), input.current?.focus())}>
                       <b>{title}</b>
                       <small>{prompt}</small>
@@ -685,13 +743,13 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={needsSetup ? "Chat starts once a folder is set" : busy ? `Add something while ${name} works` : `Message ${name}`} disabled={needsSetup} aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={needsSetup ? "Chat starts once a folder is set" : needsProject ? "Choose a project first" : busy ? `Add something while ${name} works` : `Message ${name}`} disabled={needsSetup || needsProject} aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋<span className="wide-only"> Files</span>
                   <input type="file" aria-label="Add files" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
                 </label>
-                <PlaceMenu place={at} repos={repos} folders={folders} canOpen={canOpen} disabled={busy || needsSetup} pick={workIn} browse={browse} />
+                {side === "code" && <PlaceMenu place={at} repos={repos} folders={folders} canOpen={canOpen} disabled={busy || needsSetup} pick={workIn} browse={browse} />}
                 <ModelMenu models={online} current={current} pct={open?.contextPct} automatic={!open} disabled={busy} pick={(id) => void setModel(id)} manage={() => setPanel("models")} />
                 {open && open.branch !== "" && (
                   <button className={`chip ${open.mode === "plan" ? "" : "warm"}`} disabled={busy} onClick={() => act("mode", { mode: open.mode === "plan" ? "build" : "plan" })}>

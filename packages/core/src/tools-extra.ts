@@ -13,7 +13,7 @@ const MAX_FILE_BYTES = 1_000_000;
 const LINE_CHARS = 300;
 
 /** Every file under a folder, depth first, skipping .git and node_modules. */
-function* walk(dir: string, root: string, seen = { files: 0 }): Generator<string> {
+export function* walk(dir: string, root: string, seen = { files: 0 }): Generator<string> {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));

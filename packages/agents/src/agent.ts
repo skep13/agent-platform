@@ -89,6 +89,8 @@ export interface AgentOptions<Container = unknown> {
   pinned?: () => string;
   /** Send a model that says it is done back once if it changed code and ran no check. On by default. */
   askForChecks?: boolean;
+  /** Asked once, when the model first says it is done, before its checks are looked at. What it returns is sent back to the model; null lets it finish. */
+  beforeDone?: () => string | null;
   /** Asked once, when the model says it is done and its checks are settled. What it returns is sent back to the model; null ends the work. */
   secondLook?: (claim: string, checks: CheckReport | null) => Promise<string | null>;
   /** Waits between tries after a passing failure. */
@@ -234,6 +236,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
   let nudges = 0;
   let checkNudges = 0;
   let hasLookedTwice = false;
+  let hasAskedBeforeDone = false;
   let cutParts: string[] = [];
   const repeats = new RepeatWatch();
   const checks = new CheckWatch();
@@ -449,6 +452,16 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
       startNewReply();
       for (const note of waiting) messages.push({ role: "user", content: note });
       continue;
+    }
+    if (opts.beforeDone && !hasAskedBeforeDone && steps > 0 && turns < maxTurns - 2) {
+      hasAskedBeforeDone = true;
+      const left = opts.beforeDone();
+      if (left) {
+        cutParts = [];
+        startNewReply();
+        nudge(left);
+        continue;
+      }
     }
     const canCheck = opts.askForChecks !== false && tools.some((t) => t.spec.name === "run_command");
     const unfinished = canCheck && checkNudges < 1 && turns < maxTurns - 1 ? finishNudge(checks.report(), projectChecks(opts.root)) : null;

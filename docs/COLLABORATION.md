@@ -38,6 +38,14 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-27 · Claude · Chat and Code
+
+- Where a chat works decides its side: the shared folder is Chat, anything else is Code. Nothing new is saved. Web app: `apps/web/src/sides.ts`.
+- `packages/core/src/coding.ts` has the instructions for Code and `Leftovers`, which finds lines the model replaced that are still in other
+  files. The agent loop asks once through `beforeDone`, before it looks at the checks. The older `annex-chat` has the instructions, not `Leftovers`.
+- `scripts/coding-bench/` measures coding on a real model with hidden checks. Change the instructions only with a run before and after, and keep
+  `held-out.mjs` for the last run. Results are in its README.
+
 ### 2026-12-27 · Claude · Oriel from a phone's browser
 
 - A code from Settings, Phone pairs a phone's browser as the owner: `Principal` is `{ kind: "owner", device }`. **A route about who has access

@@ -24,6 +24,11 @@ export function opensOnSharedFolder(folder: string, shared: string = dropDir(), 
   return overlap(comparable(realOrResolved(folder), namesIgnoreCase), comparable(realOrResolved(shared), namesIgnoreCase));
 }
 
+/** The shared folder itself, not a project kept inside it: such a project is worked on under Code. */
+export function isSharedFolder(folder: string, shared: string = dropDir(), namesIgnoreCase: boolean = NAMES_IGNORE_CASE): boolean {
+  return comparable(realOrResolved(folder), namesIgnoreCase) === comparable(realOrResolved(shared), namesIgnoreCase);
+}
+
 export function wasOnSharedFolder(folder: string, shared: string = dropDir(), namesIgnoreCase: boolean = NAMES_IGNORE_CASE): boolean {
   try {
     return overlap(comparable(realpathSync.native(folder), namesIgnoreCase), comparable(realpathSync.native(shared), namesIgnoreCase));
