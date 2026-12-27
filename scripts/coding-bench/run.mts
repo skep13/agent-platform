@@ -2,10 +2,11 @@
 import { appendFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Accounts, widePath } from "../../packages/core/src/accounts.js";
 import { ChatService, type ChatEvent } from "../../packages/core/src/chat-service.js";
 import { normalizeConfig } from "../../packages/core/src/config.js";
 import { chatTurn, type TurnFn } from "../../packages/core/src/llm.js";
-import { Registry } from "../../packages/core/src/registry.js";
+import { EFFORTS, Registry } from "../../packages/core/src/registry.js";
 import { setSecondLook } from "../../packages/core/src/second-look.js";
 import { SessionStore } from "../../packages/core/src/sessions.js";
 import { failedChecks, writeProject } from "./check.mjs";
@@ -22,6 +23,13 @@ const label = option("label", "run");
 const out = option("out", "");
 const times = Number(option("times", "1"));
 const only = option("only", "").split(",").filter(Boolean);
+// With --account the model is one of your own Claude or ChatGPT sign-in, and the runs use your plan.
+const isAccount = process.argv.includes("--account");
+const effort = EFFORTS.find((e) => e === option("effort", ""));
+const accounts = isAccount ? new Accounts() : undefined;
+if (isAccount) process.env.PATH = widePath();
+await accounts?.check();
+if (isAccount && !accounts!.models().some((m) => m.name === model)) throw new Error(`Models of your accounts: ${accounts!.models().map((m) => `${m.name} (${(m.efforts ?? []).join(" ")})`).join(", ")}`);
 if (!model) throw new Error("Say which model: --model NAME");
 
 let tokensIn = 0;
@@ -45,10 +53,14 @@ for (let round = 1; round <= times; round++) {
     const repo = writeProject(task);
     const home = mkdtempSync(join(tmpdir(), "oriel-bench-home-"));
     if (process.argv.includes("--second-look")) setSecondLook(home, true);
-    const registry = new Registry(normalizeConfig({ providers: [{ id: "bench", baseUrl: url }], models: { [`bench/${model}`]: { roles: ["worker"], skills: ["code"], score: 0.9 } } }), async () => [model]);
+    const registry = new Registry(normalizeConfig({ providers: [{ id: "bench", baseUrl: url }], models: { [`bench/${model}`]: { roles: ["worker"], skills: ["code"], score: 0.9 } } }), async () => [model], ...(accounts ? [() => accounts.models()] : []));
     await registry.refresh();
-    const chats = new ChatService({ registry, turn: counting, home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => repo });
+    const chats = new ChatService({ registry, turn: counting, home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => repo, ...(accounts ? { accounts } : {}) });
     const { id } = await chats.create({ repo });
+    if (accounts) await chats.setModel(id, model);
+    // Claude and ChatGPT look around with shell lines, which Allow asks about. In Auto the safety check decides.
+    if (accounts) await chats.setMode(id, "build", true);
+    if (effort) await chats.setEffort(id, effort);
     const steps: string[] = [];
     chats.subscribe(id, 0, (_seq: number, e: ChatEvent) => {
       // Nobody is there to ask, so what needs a yes is refused, as when the owner is away.

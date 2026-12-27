@@ -8,6 +8,7 @@ fails. The work goes through Oriel's own chat service, so the instructions, tool
     npx tsx scripts/coding-bench/run.mts --url http://127.0.0.1:11434/v1 --model qwen4 --times 3 --out results.jsonl
 
 - `--only same-bug-next-door,long-file` runs some of them. `--second-look` turns that on.
+- `--account --model claude/sonnet --effort low` uses your own Claude or ChatGPT sign-in, and your plan. A wrong name lists the models.
 - Nobody is there to answer, so a command that needs a yes is refused.
 - `node scripts/coding-bench/check.mjs` shows that every task fails at the start and can be solved. Run it after changing a task.
 - `held-out.mjs` has four more tasks. Run them with `--held-out`, and only to confirm a change that was tuned on the others.
