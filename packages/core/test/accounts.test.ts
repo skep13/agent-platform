@@ -199,6 +199,8 @@ describe("a turn by an account", () => {
     const run = (more: object) => accounts.run(accounts.models()[0]!, { prompt: "all of it", cwd: temp("cwd"), may: "edit", signal: new AbortController().signal, onText: () => undefined, ...more });
     expect(await run({})).toBe("new:medium:all of it");
     expect(await run({ isCode: true, resume: { session: "th", prompt: "only new" } })).toBe("th:high:only new");
+    const strong = { ...accounts.models()[0]!, name: "chatgpt/gpt-6.3-astra" };
+    expect(await accounts.run(strong, { prompt: "code", cwd: temp("cwd"), may: "auto", isCode: true, signal: new AbortController().signal, onText: () => undefined })).toBe("new:medium:code");
     expect(await run({ resume: { session: "gone", prompt: "only new" } })).toBe("new:medium:all of it");
     expect(await run({ prompt: "wait", onSteer: (steer: (text: string) => boolean) => steer("late") })).toBe("new:medium:wait new:own:late");
   });

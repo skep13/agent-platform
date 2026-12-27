@@ -483,6 +483,9 @@ const looksCutOff = (item: Said): boolean => {
   return /could(n't| not) (resolve|connect)|failed to connect|network is unreachable|operation not permitted|denied by sandbox|error connecting|ENOTFOUND|EPERM/i.test(String(item.aggregatedOutput ?? "")) || (usesNetwork && !item.aggregatedOutput);
 };
 
+/** Models that solve as much at medium as at high, in half the time (scripts/coding-bench, --hard, 2026-12-27). Lighter ones, such as Luna, miss more at medium. */
+const NEEDS_LESS = /-astra$/;
+
 /** Codex's app server, which its own apps use: text as it is written, and its questions about commands. */
 function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer: string) => void, failed: (why: string) => void): Talk {
   let answer = "";
@@ -524,7 +527,7 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
           // At low effort it gives up on the first failed command.
           const given = m.result?.reasoningEffort;
           if (turn.effort) effort = { effort: turn.effort };
-          else if ((turn.isCode || turn.may === "auto") && ["none", "minimal", "low", "medium"].includes(given)) effort = { effort: "high" };
+          else if ((turn.isCode || turn.may === "auto") && !NEEDS_LESS.test(model) && ["none", "minimal", "low", "medium"].includes(given)) effort = { effort: "high" };
           else if (["none", "minimal", "low"].includes(given)) effort = { effort: "medium" };
           send({ id: TURN, method: "turn/start", params: { threadId: thread, ...effort, input: input(turn.resume?.prompt ?? turn.prompt) } });
         } else if (m.id === TURN) {
