@@ -42,6 +42,8 @@ import { DEFAULT_CONFIG } from "./config.js";
 import { AUTO_NOTE, decide, FINISH_IT, isWebRequest, outcome, saysUnfinished, type Reviewer } from "./auto.js";
 import { Background, checkCommandTool } from "./background.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
+import type { Computer } from "./computer.js";
+import { computerTools, type ComputerEvent } from "./computer-tools.js";
 import { newSessionId, SessionStore, type AccountSession, type SavedSession } from "./sessions.js";
 import type { ScheduleCreator } from "./schedules.js";
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
@@ -80,6 +82,7 @@ export type ChatEvent =
   | { type: "user"; text: string; attached: string[] }
   | { type: "text"; delta: string }
   | { type: "step_start"; call: string }
+  | ComputerEvent
   | BrowserEvent
   | { type: "step"; call: string; ok: boolean; output: string }
   | { type: "approval"; id: string; command: string; reason: string; tier?: Tier; everyTime?: boolean }
@@ -202,6 +205,8 @@ export interface ChatServiceDeps {
   /** A browser the agent drives in chats the owner is in, and the owner can take over. */
   browser?: Browser;
   browserForTokens?: boolean;
+  /** Another computer the owner gave it. Only in the owner's own chats. */
+  computer?: Computer;
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
   ownerTools?: (view: DataView, project?: ProjectMemory, creator?: ScheduleCreator) => Tool[];
   container?: ContainerSettings;
@@ -927,6 +932,7 @@ export class ChatService {
 
   /** After a turn: whoever waits for this chat hears of it, and it hears of the ones it waits for. */
   private async turnOver(l: Live): Promise<void> {
+    this.deps.computer?.release(l.id);
     const from = l.side?.isAwaited ? this.live.get(l.side.from) : undefined;
     if (l.side) delete l.side.isAwaited;
     if (from) {
@@ -982,6 +988,11 @@ export class ChatService {
   private notePull(l: Live, command: string, output: string, isOk: boolean): void {
     const ref = pullOpenedBy(command, output, isOk);
     if (ref && l.pull?.url !== ref.url) this.follow(l, ref, l.auto === true);
+  }
+
+  private computerTools(l: Live, actor: string): Tool[] {
+    if (!this.deps.computer?.isReady || l.unattended || this.causedByToken(l, actor)) return [];
+    return computerTools(this.deps.computer, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", isAuto: l.auto === true });
   }
 
   private pullTools(l: Live, actor: string): Tool[] {
@@ -1098,7 +1109,7 @@ export class ChatService {
     const { view, project, locked, bound } = this.ownersTools(l, job, undefined, true);
     const others = this.deps.extraTools?.(view, l.unattended) ?? [];
     const watch = new TurnWatch(true);
-    const own = [createTodoTool((items) => ((watch.isListed = true), this.setTodos(l, items))), ...this.sideTools(l, job.by), ...this.pullTools(l, job.by), ...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
+    const own = [createTodoTool((items) => ((watch.isListed = true), this.setTodos(l, items))), ...this.sideTools(l, job.by), ...this.pullTools(l, job.by), ...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others), ...this.computerTools(l, job.by)];
     const toolNames = own.map((t) => t.spec.name).join(" ");
     const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files, and help with anything they ask: their files, their machines, their home, the web. When you change code that has tests, add one for the change and run them. When code and data disagree, fix the code: other things may read the data, so rewrite it only when that is what was asked." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
     const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : NEEDS_NETWORK[account] ?? ""} Before you say you can't do or reach something, look for a skill that fits and load it with use_skill: skills say how the owner's own machines and services are reached. For work of three steps or more, keep the list the owner sees with todo_write: send it before you begin, and again each time a step is done.`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), knowledgePrompt(this.deps.home, view, project, !locked), projectNotes(account, root)].filter(Boolean).join("\n\n");
@@ -1129,7 +1140,7 @@ export class ChatService {
           spec: t.spec,
           run: async (args) => {
             const said = await t.run(args, { root, signal, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 0, approve: (req) => this.askOwner(l, req) });
-            return { ok: said.ok, output: this.hide(said.output) };
+            return { ok: said.ok, output: this.hide(said.output), ...(said.images ? { images: said.images } : {}) };
           },
         })),
         isCode: this.kindOf(l) === "code",
@@ -1202,7 +1213,7 @@ export class ChatService {
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...this.sideTools(l, job.by), ...this.pullTools(l, job.by), ...bound, ...browsing, ...handing, ...running, ...(locked ? [] : this.secretTools(l, job.by))];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...this.sideTools(l, job.by), ...this.pullTools(l, job.by), ...bound, ...browsing, ...(model.vision ? this.computerTools(l, job.by) : []), ...handing, ...running, ...(locked ? [] : this.secretTools(l, job.by))];
     const known = [...(byToken ? [] : [youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view)]), knowledgePrompt(this.deps.home, view, project, !locked)].filter(Boolean).join("\n\n");
     const read: string[] = [];
     const forgotten: AgentMessage[] = [];

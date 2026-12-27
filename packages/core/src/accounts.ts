@@ -9,6 +9,7 @@ import { DEFAULT_DATA_LEVEL } from "./data-policy.js";
 import { delegateEnv, findOnPath, NO_DELEGATE, resolveLaunch } from "./delegates.js";
 import { commandsNeedShield } from "./jail.js";
 import type { AgentMessage } from "./llm.js";
+import type { ToolResult } from "./tools.js";
 import { ownerOnly } from "./ops-routes.js";
 import { EFFORTS, type Effort, type Model } from "./registry.js";
 import type { Env, RouteMount } from "./server.js";
@@ -176,8 +177,9 @@ export function chatgptModels(home = process.env.CODEX_HOME || join(homedir(), "
 /** One of Oriel's own tools, such as its memory. It asks the owner itself when it has to. */
 export interface OwnTool {
   spec: { name: string; description: string; parameters: Record<string, unknown> };
-  run(args: Record<string, unknown>): Promise<{ ok: boolean; output: string }>;
+  run(args: Record<string, unknown>): Promise<OwnAnswer>;
 }
+export type OwnAnswer = Pick<ToolResult, "ok" | "output" | "images">;
 
 export interface AccountTurn {
   /** What it can use of Oriel, besides its own tools. A resumed ChatGPT session keeps those it began with. */
@@ -397,7 +399,7 @@ const textOf = (content: unknown): string => (typeof content === "string" ? cont
 const OWN_SERVER = "oriel";
 const OWN_PREFIX = `mcp__${OWN_SERVER}__`;
 
-async function runOwn(turn: AccountTurn, name: unknown, args: unknown): Promise<{ ok: boolean; output: string }> {
+async function runOwn(turn: AccountTurn, name: unknown, args: unknown): Promise<OwnAnswer> {
   const tool = turn.tools?.find((t) => t.spec.name === name);
   if (!tool) return { ok: false, output: "There is no such tool." };
   try {
@@ -414,7 +416,7 @@ async function answerMcp(turn: AccountTurn, message: Said): Promise<object> {
   if (message.method === "tools/list") return { tools: (turn.tools ?? []).map((t) => ({ name: t.spec.name, description: t.spec.description, inputSchema: t.spec.parameters, annotations: { readOnlyHint: true } })) };
   if (message.method !== "tools/call") return {};
   const said = await runOwn(turn, message.params?.name, message.params?.arguments);
-  return { content: [{ type: "text", text: said.output }], isError: !said.ok };
+  return { content: [...(said.images ?? []).map((i) => ({ type: "image", data: i.base64, mimeType: i.mediaType })), { type: "text", text: said.output }], isError: !said.ok };
 }
 
 /** Claude Code's stream-json, with its permission questions sent here. */
@@ -544,8 +546,8 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
           void ask(turn, command, p.reason ? `ChatGPT: ${p.reason}` : "ChatGPT asks to run this outside its sandbox.").then((yes) => send({ id: m.id, result: { decision: yes ? "accept" : "decline" } }));
         } else if (m.method === "item/tool/call") {
           void runOwn(turn, p.tool, p.arguments).then((said) => {
-            turn.onStep?.({ call: describeCall(String(p.tool), p.arguments ?? {}), ...said });
-            send({ id: m.id, result: { contentItems: [{ type: "inputText", text: said.output }], success: said.ok } });
+            turn.onStep?.({ call: describeCall(String(p.tool), p.arguments ?? {}), ok: said.ok, output: said.output });
+            send({ id: m.id, result: { contentItems: [...(said.images ?? []).map((i) => ({ type: "inputImage", imageUrl: `data:${i.mediaType};base64,${i.base64}` })), { type: "inputText", text: said.output }], success: said.ok } });
           });
         } else send({ id: m.id, error: { code: -32601, message: "not supported" } });
       } else if (m.method === "item/agentMessage/delta") {

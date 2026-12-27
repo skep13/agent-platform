@@ -267,6 +267,9 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .browser-screen { position: relative; outline: none; max-height: 46vh; aspect-ratio: 1280 / 800; margin: 0 auto; background: #fff; }
 .browser.mine .browser-screen { cursor: pointer; }
 .browser-screen img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.computer-form label { display: grid; gap: 6px; }
+.computer-seen { margin: 12px 0; }
+.computer-seen img { display: block; width: 100%; height: auto; border-radius: var(--r-sm); border: 1px solid var(--line); }
 .browser-cover { position: absolute; inset: 0; }
 .browser-empty { display: grid; place-items: center; height: 100%; color: #666; font-size: 0.8125rem; }
 

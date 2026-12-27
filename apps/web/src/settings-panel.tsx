@@ -3,7 +3,7 @@ import { SnowSwitch } from "./snow-switch";
 import { useLook } from "./look";
 import { Icon } from "./tool-look";
 
-export const SETTINGS_PANELS = ["you", "look", "updates", "models", "accounts", "schedules", "memory", "skills", "store", "inside", "runs", "watchers", "secrets", "phone", "telegram", "discord"] as const;
+export const SETTINGS_PANELS = ["you", "look", "updates", "models", "accounts", "schedules", "memory", "skills", "store", "inside", "runs", "watchers", "secrets", "computer", "phone", "telegram", "discord"] as const;
 export type SettingsPanel = (typeof SETTINGS_PANELS)[number];
 
 /** Everything that isn't a chat, a task or a file, each with what it is for. */
@@ -45,6 +45,7 @@ export function Settings({ online, you, open, commands, secondLook }: { online: 
       <section>
         <h2>What it may use</h2>
         {panel("secrets", "key", "Secrets", "Keys it can use but never see")}
+        {panel("computer", "desktop", "Its own computer", "A virtual machine it can see and use")}
       </section>
       <section>
         <h2>Reach it from</h2>

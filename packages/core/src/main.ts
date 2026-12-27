@@ -26,6 +26,8 @@ import { creatorCheck, type ScheduleCreator, type Scheduler } from "./schedules.
 import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
 import { pullStatus } from "./pull-watch.js";
+import { Computer } from "./computer.js";
+import { computerRoutes } from "./computer-routes.js";
 import { insideRoutes } from "./inside.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
@@ -243,6 +245,7 @@ for (const warning of unmeteredSpendLimits(config.providers, config.budgets, con
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
 const annex = new AnnexNetwork(annexHome);
+const computer = new Computer(annexHome);
 const chats = agent
   ? new ChatService({
       registry,
@@ -259,6 +262,7 @@ const chats = agent
       resolveRepo: (given) => tasks.resolveRepo(given),
       startRun: (given) => runs.start(given),
       pullStatus,
+      computer,
       // Annex is other people's machines: not for local-only work, and not while the owner is away.
       extraTools: (view, unattended) => [...(mcp?.tools ?? []), ...(unattended ? [] : [guideTool(look.name)]), ...(unattended || view.level === "local-only" ? [] : annexTools(annex))],
       tokenTools: () => mcp?.tokenTools ?? [],
@@ -365,6 +369,7 @@ closeParts = () => {
   connectors.stop();
   assistant?.scheduler.stop();
   chats?.browser?.stop();
+  computer.stop();
   chats?.stopAll();
   mcp?.stop();
   closeTasks();
@@ -375,7 +380,7 @@ const app = createApp(config, registry, tasks, auth, chats, assistant && { ...as
   look,
   thinking,
   ...(webhook ? { webhook } : {}),
-  mounts: [guideRoutes(), insideRoutes({ home: annexHome, settings: path ?? "", providers: config.providers, repos: () => tasks.repos(), toolNames: () => (mcp?.tools ?? []).map((t) => t.spec.name) }), accountRoutes(accounts), updateRoutes(updates), providerRoutes({ providers: config.providers, registry, book: providerBook }), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), insideRoutes({ home: annexHome, settings: path ?? "", providers: config.providers, repos: () => tasks.repos(), toolNames: () => (mcp?.tools ?? []).map((t) => t.spec.name) }), accountRoutes(accounts), computerRoutes(computer), updateRoutes(updates), providerRoutes({ providers: config.providers, registry, book: providerBook }), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: async () => [...cloudDoctorChecks(config.providers, registry.providers()), ...(await opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }))],
 });
 openApp!(app);

@@ -23,6 +23,7 @@ const paths: Record<string, ReactNode> = {
   spark: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
   history: <><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7" /><path d="M4 4v4.7h4.7M12 8v4l3 2" /></>,
   plug: <><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0z" /><path d="M12 16v5" /></>,
+  desktop: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M9 20h6M12 16v4" /></>,
   compass: <><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5l-2 5-5 2 2-5z" /></>,
   pointer: <path d="M6 3l12 7-5 1.5L10 17z" />,
   keyboard: <><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,
@@ -110,6 +111,12 @@ export function toolLook(name: string, input: string): Look {
       return { icon: "history", doing: "Looking at its side chats", done: "Looked at its side chats" };
     case "watch_pull_request":
       return { icon: "link", doing: "Following a pull request", done: "Followed a pull request" };
+    case "computer_look":
+      return { icon: "desktop", doing: "Looking at its computer", done: "Looked at its computer" };
+    case "computer_act":
+      return { icon: "desktop", doing: "Using its computer", done: "Used its computer" };
+    case "computer_ask_owner":
+      return { icon: "hand", doing: "Waiting for you on its computer", done: "You finished on its computer" };
     case "remember":
       return { icon: "brain", doing: "Remembering", done: `Remembered${q}` };
     case "forget":

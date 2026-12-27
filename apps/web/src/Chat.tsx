@@ -21,13 +21,14 @@ import { RunsView, WatchersView } from "./ops-panels";
 import { Secrets } from "./secrets-panel";
 import { BrowserView } from "./browser-view";
 import { PreviewPane, type Preview } from "./preview-pane";
+import { ComputerPanel } from "./computer-panel";
 import { PullPanel, pullLine } from "./pull-panel";
 import { PairPhone } from "./pair-phone";
 import { notify } from "./notify";
 import "./chat.css";
 
 type Panel = SettingsPanel | "settings" | "files" | "folder" | "changes" | "preview" | "pull" | null;
-const TITLES = { pull: "Pull request", settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", accounts: "Accounts", memory: "Memory", skills: "Skills", store: "Skills store", inside: "Everything it uses", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
+const TITLES = { pull: "Pull request", computer: "Its own computer", settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", accounts: "Accounts", memory: "Memory", skills: "Skills", store: "Skills store", inside: "Everything it uses", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
 const LIST_MS = 15_000;
 const AWAY_MS = 10_000;
 /** This page is the second chat, shown inside another one. It has no list of its own. */
@@ -136,6 +137,8 @@ export function Chat() {
   const chosen = side === "code" ? picked : "";
   const [page, setPage] = useState<{ url: string; title: string } | null>(null);
   const [browserWait, setBrowserWait] = useState<string | null>(null);
+  /** The agent's own computer, once this chat uses it. */
+  const [computer, setComputer] = useState<{ host: string; wait: string | null } | null>(null);
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const stream = useRef<EventSource | null>(null);
@@ -251,6 +254,8 @@ export function Chat() {
     setLines(linesOf(view.messages));
     if (view.chat.branch) void loadDiff(id);
     setPage(null);
+    setComputer(null);
+    call<{ host: string; waiting: boolean }>(`/api/chats/${id}/computer`).then((c) => mine === opening.current && c.waiting && setComputer({ host: c.host, wait: "The agent is waiting for you on its computer." }), () => undefined);
     setBrowserWait(null);
     call<{ url: string; title: string; waiting: boolean }>(`/api/chats/${id}/browser`)
       .then((b) => mine !== opening.current ? undefined : (b.url && b.url !== "about:blank" ? setPage({ url: b.url, title: b.title }) : undefined, b.waiting ? setBrowserWait("The agent is waiting for you in the browser.") : undefined))
@@ -293,6 +298,9 @@ export function Chat() {
       else if (e.type === "browser") setPage({ url: e.url, title: e.title });
       else if (e.type === "browser_wait") (setBrowserWait(e.reason), setPage((p) => p ?? { url: "", title: "" }), void notify(`${nameRef.current} needs you in the browser`, e.reason));
       else if (e.type === "browser_back") setBrowserWait(null);
+      else if (e.type === "computer") setComputer((c) => ({ host: e.host, wait: c?.wait ?? null }));
+      else if (e.type === "computer_wait") (setComputer((c) => ({ host: c?.host ?? "", wait: e.reason })), void notify(`${nameRef.current} needs you on its computer`, e.reason));
+      else if (e.type === "computer_back") setComputer((c) => c && { ...c, wait: null });
       else if (e.type === "approval") (setAsk(e), void notify(`${nameRef.current} is asking`, e.reason || e.command));
       else if (e.type === "approval_answer") setAsk(null);
       else if (e.type === "changes") void loadDiff(id);
@@ -754,7 +762,7 @@ export function Chat() {
             {ask && (
               <div className="ask">
                 <h3>
-                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : /^start chat:/.test(ask.command) ? "The agent wants to start another chat" : /^watch https:/.test(ask.command) ? "The agent wants to follow a pull request" : /^annex:/.test(ask.command) ? "The agent wants to send this to Annex" : "The agent wants to run a command"}
+                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : /^start chat:/.test(ask.command) ? "The agent wants to start another chat" : /^computer:/.test(ask.command) ? "The agent wants to use its own computer" : /^watch https:/.test(ask.command) ? "The agent wants to follow a pull request" : /^annex:/.test(ask.command) ? "The agent wants to send this to Annex" : "The agent wants to run a command"}
                 </h3>
                 <pre>{ask.command}</pre>
                 <p className="dim">{ask.reason}</p>
@@ -775,6 +783,7 @@ export function Chat() {
             {notice && (
               <p className="notice" role="status" onClick={() => setNotice("")}>{notice}</p>
             )}
+            {open && computer && <BrowserView of="computer" key={`${open.id}-computer`} chat={open.id} page={{ url: "", title: `Its own computer, ${computer.host}` }} waiting={computer.wait} onClose={() => setComputer(null)} fail={fail} />}
             {open && page && <BrowserView chat={open.id} page={page} waiting={browserWait} onClose={() => setPage(null)} fail={fail} />}
             {open && (open.sides?.length ?? 0) > 0 && (
               <details className="todos" open={open.sides!.some((s) => s.status !== "idle")}>
@@ -911,6 +920,7 @@ export function Chat() {
             ) : (
               <p className="dim">No changes in this chat. Your project is only touched when you apply.</p>
             ))}
+          {panel === "computer" && <ComputerPanel name={name} fail={fail} />}
           {panel === "accounts" && <AccountsPanel here={canOpen} changed={() => void refresh().catch(fail)} fail={fail} />}
           {panel === "models" && <ModelsPanel models={online} current={current} busy={busy} pick={(id) => void setModel(id)} accounts={() => setPanel("accounts")} changed={() => void refresh().catch(fail)} fail={fail} />}
         </aside>
