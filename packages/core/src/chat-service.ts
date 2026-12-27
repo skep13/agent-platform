@@ -47,7 +47,7 @@ import type { ScheduleCreator } from "./schedules.js";
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
 import { startRunTool, type RunRequest } from "./run-tool.js";
 import type { SecretDesk, SecretUser } from "./secret-tools.js";
-import { HARNESS_MARK } from "./agent.js";
+import { HARNESS_MARK, Thinking, withoutThoughts } from "./agent.js";
 import { exploreTool } from "./explore.js";
 import { lastSaid, secondLookOn, takeSecondLook } from "./second-look.js";
 import type { CheckReport } from "./harness.js";
@@ -79,6 +79,9 @@ export type ChatEvent =
   | { type: "status"; status: ChatStatus }
   | { type: "user"; text: string; attached: string[] }
   | { type: "text"; delta: string }
+  /** What the model says to itself before it answers or acts, where that is known. `thought` ends it. */
+  | { type: "thinking"; delta: string }
+  | { type: "thought"; seconds: number }
   | { type: "step_start"; call: string }
   | BrowserEvent
   | { type: "step"; call: string; ok: boolean; output: string }
@@ -175,10 +178,12 @@ export interface ChatSummary {
 }
 
 export interface ChatMessageView {
-  role: "user" | "assistant" | "tool";
+  role: "user" | "assistant" | "tool" | "thinking";
   /** For a tool, the call; its result is in `output`. */
   text: string;
   output?: string;
+  /** How long it thought. */
+  seconds?: number;
 }
 
 export interface ChatServiceDeps {
@@ -275,6 +280,8 @@ interface Live {
   seq: number;
   /** The number of the last event before the running turn. */
   turnSeq: number;
+  /** A Claude or ChatGPT turn that is running: how long the history was before it. What came since is in the events. */
+  turnFrom?: number;
   /** Started by a schedule or a message: no one is watching, so questions are refused. */
   unattended: boolean;
   /** For unattended chats: answers a command that is not on the allowed list. */
@@ -470,7 +477,7 @@ export class ChatService {
   /** `since` is where to start following: the messages cover everything before it. */
   async get(id: string): Promise<{ chat: ChatSummary; messages: ChatMessageView[]; since: number; previews: Preview[] }> {
     const l = await this.open(id);
-    return { chat: this.summary(l), messages: this.hideIn(viewOf(wholeChat(l))), since: l.status === "idle" ? l.seq : l.turnSeq, previews: this.deps.previews?.forChat(id) ?? [] };
+    return { chat: this.summary(l), messages: this.hideIn(viewOf(wholeChat({ earlier: l.earlier, history: l.history.slice(0, l.turnFrom) }))), since: l.status === "idle" ? l.seq : l.turnSeq, previews: this.deps.previews?.forChat(id) ?? [] };
   }
 
   private recordingFetches(l: Live, tool: Tool): Tool {
@@ -1106,6 +1113,7 @@ export class ChatService {
     const before = l.history.slice();
     const user = { role: "user" as const, content: expanded };
     // Whole words only, so a stored secret can't slip through in two halves.
+    const thinking = new Thinking((delta) => this.emit(l, { type: "thinking", delta }), ({ seconds }) => this.emit(l, { type: "thought", seconds }), this.hide);
     let held = "";
     const say = (more: string, isEnd = false) => {
       held += more;
@@ -1113,6 +1121,7 @@ export class ChatService {
       if (upTo > 0) this.emit(l, { type: "text", delta: this.hide(held.slice(0, upTo)) });
       held = held.slice(upTo);
     };
+    l.turnFrom = before.length;
     l.history.push(user);
     try {
       this.guard.check(model, job);
@@ -1138,16 +1147,18 @@ export class ChatService {
         cwd: root,
         may,
         signal,
-        onText: (delta) => say(delta),
-        onStep: (s) => (say("", true), s.did && watch.note({ ...s.did, args: { ...s.did.args }, ok: s.ok, output: s.output }), s.did && "command" in s.did.args && this.notePull(l, s.did.args.command, s.output, s.ok), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
+        onText: (delta) => (thinking.end(), say(delta)),
+        onThinking: (delta) => (say("", true), thinking.hear(delta)),
+        onStep: (s) => (thinking.end(), say("", true), s.did && watch.note({ ...s.did, args: { ...s.did.args }, ok: s.ok, output: s.output }), s.did && "command" in s.did.args && this.notePull(l, s.did.args.command, s.output, s.ok), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
         // Asked every time: these are whole shell lines, so "always" would allow more than was seen.
         approve: (req) => this.askOwner(l, { ...req, tier: "publish" }),
       }));
       const isAllRead = !l.notes.length;
       this.stopListening(l);
+      thinking.end();
       say("", true);
       this.guard.record(model, job, undefined);
-      l.history.push({ role: "assistant", content: answer });
+      l.history.push({ role: "assistant", content: answer, ...thinking.all() });
       const isCommitted = l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label));
       const ran = watch.ran();
       if (l.mode === "build" && !readOnlyFolder(l.sandbox) && ran) l.checked = noteChecks(l.checked, await treeOf(l.sandbox), ran);
@@ -1157,6 +1168,7 @@ export class ChatService {
       this.emit(l, { type: "done", summary: answer, stopReason: "done", ...(await this.factsOf(l, watch, isCommitted)) });
     } catch (e) {
       this.stopListening(l);
+      thinking.end();
       const message = signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e);
       l.history.push({ role: "assistant", content: `(${message})` });
       const isCommitted = l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label).catch(() => false));
@@ -1164,6 +1176,7 @@ export class ChatService {
       this.emit(l, { type: "error", message, ...(await this.factsOf(l, watch, isCommitted)) });
     } finally {
       for (const p of l.pending.values()) p.resolve("deny");
+      delete l.turnFrom;
       l.abort = null;
       this.persist(l);
       this.setStatus(l, "idle");
@@ -1183,7 +1196,7 @@ export class ChatService {
     const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
     const turn = this.guard.turnFn(this.deps.turn, () => this.jobOf(l, job.by));
     const did: string[] = [];
-    const made = auto && this.kindOf(l) === "chat" ? new MadeFiles(this.rootOf(l), label, JSON.stringify(l.history)) : undefined;
+    const made = auto && this.kindOf(l) === "chat" ? new MadeFiles(this.rootOf(l), label, JSON.stringify(withoutThoughts(l.history))) : undefined;
     const named = auto ? new NamedCommands(label, this.rootOf(l)) : undefined;
     delete l.whyRefused;
     const reviewer: Reviewer | undefined = auto ? { provider, model: model.name, turn, said: () => l.ownerTurns.map((t) => t.text), did: () => did, signal } : undefined;
@@ -1233,6 +1246,8 @@ export class ChatService {
         jail: jailed,
         container,
         onText: (delta) => this.emit(l, { type: "text", delta }),
+        onThinking: (delta) => this.emit(l, { type: "thinking", delta }),
+        onThought: ({ seconds }) => this.emit(l, { type: "thought", seconds }),
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
         onStep: (s) => {
           if (DOES_SOMETHING.has(s.tool ?? "")) did.push(`${s.tool === "run_command" ? this.hide(String(s.args?.command ?? s.call)) : s.call} (${outcome(s.call, s.ok, s.output)})`);
@@ -1671,6 +1686,7 @@ export function viewOf(history: AgentMessage[]): ChatMessageView[] {
     if (m.role === "user" && typeof m.content === "string" && m.content.startsWith(HARNESS_MARK)) continue;
     else if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: asTyped(m.content) });
     else if (m.role === "assistant") {
+      if (m.thought) out.push({ role: "thinking", text: m.thought.text, seconds: m.thought.seconds });
       if (m.content) out.push({ role: "assistant", text: m.content });
       for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: stepLine(c) });
     } else if (m.role === "tool") {

@@ -201,6 +201,8 @@ export interface AccountTurn {
   may: "read" | "edit" | "auto";
   signal: AbortSignal;
   onText: (text: string) => void;
+  /** What the model says to itself, as far as its program tells. Empty: it thinks, and says no more yet. */
+  onThinking?: (text: string) => void;
   onStep?: (step: { call: string; ok: boolean; output: string; did?: Did }) => void;
   /** Asks the owner. Without it the answer is no. */
   approve?: (request: { command: string; reason: string }) => Promise<boolean>;
@@ -439,6 +441,8 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
       if (m.type === "user" && m.isReplay === true) read++;
       if (m.type === "stream_event" && !m.parent_tool_use_id) {
         if (m.event?.type === "content_block_start" && m.event.content_block?.type === "text" && hasText) turn.onText("\n\n");
+        if (m.event?.type === "content_block_start" && m.event.content_block?.type === "thinking") turn.onThinking?.("");
+        if (m.event?.type === "content_block_delta" && m.event.delta?.type === "thinking_delta") turn.onThinking?.(String(m.event.delta.thinking ?? ""));
         if (m.event?.type === "content_block_delta" && m.event.delta?.type === "text_delta") {
           hasText = true;
           turn.onText(String(m.event.delta.text));
@@ -529,7 +533,7 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
           if (turn.effort) effort = { effort: turn.effort };
           else if ((turn.isCode || turn.may === "auto") && !NEEDS_LESS.test(model) && ["none", "minimal", "low", "medium"].includes(given)) effort = { effort: "high" };
           else if (["none", "minimal", "low"].includes(given)) effort = { effort: "medium" };
-          send({ id: TURN, method: "turn/start", params: { threadId: thread, ...effort, input: input(turn.resume?.prompt ?? turn.prompt) } });
+          send({ id: TURN, method: "turn/start", params: { threadId: thread, ...effort, summary: "auto", input: input(turn.resume?.prompt ?? turn.prompt) } });
         } else if (m.id === TURN) {
           const isFirst = !turnId;
           turnId = String(m.result?.turn?.id);
@@ -555,6 +559,12 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
         if (speaking && speaking !== p.itemId) turn.onText("\n\n");
         speaking = String(p.itemId);
         turn.onText(String(p.delta));
+      } else if (m.method === "item/started" && p.item?.type === "reasoning") {
+        turn.onThinking?.("");
+      } else if (m.method === "item/reasoning/summaryPartAdded") {
+        if (p.summaryIndex > 0) turn.onThinking?.("\n\n");
+      } else if (m.method === "item/reasoning/summaryTextDelta") {
+        turn.onThinking?.(String(p.delta));
       } else if (m.method === "item/completed") {
         const item: Said = p.item ?? {};
         if (item.type === "agentMessage") answer = String(item.text);
@@ -579,11 +589,14 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
   };
 }
 
+/** Without it the thinking arrives empty. */
+const SHOW_THINKING = JSON.stringify({ showThinkingSummaries: true });
+
 /** Settings a project brings along are left out, so a repository can't change what the program may do. */
 export function turnArgs(id: AccountId, model: string, may: AccountTurn["may"], session?: string, effort?: Effort): string[] {
   if (id === "claude") {
     const mode = { read: "plan", edit: "acceptEdits", auto: "auto" }[may];
-    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--setting-sources", "user", "--permission-prompt-tool", "stdio", "--permission-mode", mode, "--allowedTools", `${OWN_PREFIX}*`, "--model", model, ...(effort ? ["--effort", effort] : []), ...(session ? ["--resume", session] : [])];
+    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--setting-sources", "user", "--settings", SHOW_THINKING, "--permission-prompt-tool", "stdio", "--permission-mode", mode, "--allowedTools", `${OWN_PREFIX}*`, "--model", model, ...(effort ? ["--effort", effort] : []), ...(session ? ["--resume", session] : [])];
   }
   if (id === "chatgpt") return ["app-server"];
   throw new Error("That account has no models.");

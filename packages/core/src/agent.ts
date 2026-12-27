@@ -2,7 +2,7 @@ import { parseTextAction as parseAction, runAgent as runLoop, type AgentOptions 
 import type { JobContainer } from "./containers.js";
 import { TOOLS, type Tool } from "./tools.js";
 
-export { AGENT_SYSTEM, HARNESS_MARK, DEFAULT_MAX_TURNS, DEFAULT_MAX_MILLIS, DEFAULT_COMMAND_TIMEOUT_MS, parseArgs, type AgentStep, type StopReason, type AgentResult } from "@agent-platform/agents";
+export { AGENT_SYSTEM, HARNESS_MARK, Thinking, withoutThoughts, DEFAULT_MAX_TURNS, DEFAULT_MAX_MILLIS, DEFAULT_COMMAND_TIMEOUT_MS, parseArgs, type AgentStep, type StopReason, type AgentResult } from "@agent-platform/agents";
 
 export interface AgentOptions extends Omit<LoopOptions<JobContainer>, "tools"> {
   tools?: Tool[];

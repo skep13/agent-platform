@@ -33,6 +33,18 @@ describe("whether a model thinks", () => {
     expect((await streamed({ reasoning_content: "Hm" }, { content: "Hi" })).content).toBe("Hi");
   });
 
+  it("is passed on as it arrives, from either field and from think tags cut in two", async () => {
+    const heard = async (...deltas: object[]) => {
+      vi.stubGlobal("fetch", async () => new Response(deltas.map((delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`).join("") + "data: [DONE]\n\n"));
+      const said: string[] = [];
+      await chatTurn({ ...asked, onText: (d) => said.push(d), onThinking: (d) => said.push(`(${d})`) });
+      return said.join("");
+    };
+    expect(await heard({ reasoning_content: "Hm" }, { reasoning_content: " ok" }, { content: "Hi" })).toBe("(Hm)( ok)Hi");
+    expect(await heard({ reasoning: "Hm", reasoning_content: null }, { content: "Hi" })).toBe("(Hm)Hi");
+    expect((await heard({ content: "<thi" }, { content: "nk>Hm</th" }, { content: "ink>Hi" })).replaceAll("()", "")).toBe("(Hm)Hi");
+  });
+
   it("goes by the last few replies of each model", async () => {
     const seen = new ThinkingSeen();
     let thought = true;

@@ -10,6 +10,9 @@ change between versions. Newest first.
 - **Exact models, and how hard they think.** The model button lists every Claude version your account can use by its full name, with the older
   ones folded away. **Thinking** sets how hard a Claude or ChatGPT model works on your chat, from Low to Maximum. More takes longer and uses more
   of your plan. Automatic leaves it to the model, as before.
+- **What the model is thinking.** While it thinks, its thinking shows above the answer. It then folds into one line, such as "Thought for 12 seconds, read
+  3 files", which you can open. It is kept with the chat and never sent back to a model. Local models show all of it, if their server sends it. Claude
+  and ChatGPT show a summary, and ChatGPT often sends none for easy questions.
 - **A list of steps with every model.** Claude and ChatGPT now keep the same list as other models for longer work, and the line above the message
   box says which step it is on.
 - **What a turn came to.** Under each finished answer: how many files changed, whether the last test passed, how many steps are done and how long it
@@ -21,6 +24,7 @@ change between versions. Newest first.
 - **Pull requests are followed.** The button above a chat shows how the checks of its pull request do. With **Fix failed checks** on, the chat looks
   into a failure by itself, up to three times in a row, with what it may do anyway. It never merges by itself. In Auto this is on for a pull
   request the chat opens. `/watch` and a link follows any other.
+- A Claude or ChatGPT chat that was opened while it worked no longer shows your message twice.
 - **Chat reads a folder's readme** before it works on the files, and puts a file you name without a folder in the top one.
 - **Auto stops less.** Its safety check no longer asks you when its own answer was only hard to read, and lets a program you asked for have the setting it needs.
 - **Quicker answers with ChatGPT's Astra models in Code.** Automatic uses Medium thinking there, which solved as much as High in half the time.
