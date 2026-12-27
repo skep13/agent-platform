@@ -50,8 +50,8 @@ describe("a turn by an account", () => {
   });
 
   it("is told what was said before", () => {
-    const prompt = accountPrompt("You are Oriel.", [{ role: "user", content: "Hi" }, { role: "assistant", content: "Hello" }], "And now?");
-    expect(prompt).toBe("You are Oriel.\n\nEarlier in this chat:\nOwner: Hi\n\nYou: Hello\n\nThe owner now says:\nAnd now?");
+    const prompt = accountPrompt([{ role: "user", content: "Hi" }, { role: "assistant", content: "Hello" }], "And now?");
+    expect(prompt).toBe("Earlier in this chat:\nOwner: Hi\n\nYou: Hello\n\nThe owner now says:\nAnd now?");
   });
 
   it.skipIf(process.platform === "win32")("works in the chat's copy, and only for the owner", async () => {
@@ -146,6 +146,30 @@ describe("a turn by an account", () => {
     expect(await run(true, "read")).toMatchObject({ asked: [], answer: expect.stringMatching(/^Not pushed/) });
   });
 
+  it.skipIf(process.platform === "win32")("chatgpt goes on in its session, thinks more for code, and answers what came too late", async () => {
+    const accounts = speaks("chatgpt", `(m, out, heard) => {
+      if (m.method === "initialize") out({ id: m.id, result: {} });
+      if (m.method === "thread/resume" && m.params.threadId === "gone") return out({ id: m.id, error: { message: "no rollout found for thread id gone" } });
+      if (m.method === "thread/start" || m.method === "thread/resume") out({ id: m.id, result: { thread: { id: m.params.threadId || "new" }, reasoningEffort: "low" } });
+      if (m.method === "turn/steer") {
+        out({ id: m.id, error: { message: "no active turn" } });
+        out({ method: "turn/completed", params: { turn: { status: "completed" } } });
+      }
+      if (m.method === "turn/start") {
+        const turns = heard.filter((h) => h.method === "turn/start");
+        out({ id: m.id, result: { turn: { id: "t" + turns.length } } });
+        out({ method: "item/completed", params: { item: { type: "agentMessage", text: turns.map((t) => t.params.threadId + ":" + (t.params.effort || "own") + ":" + t.params.input[0].text).join(" ") } } });
+        if (turns.length > 1 || !m.params.input[0].text.endsWith("wait")) out({ method: "turn/completed", params: { turn: { status: "completed" } } });
+      }
+    }`);
+    await accounts.check();
+    const run = (more: object) => accounts.run(accounts.models()[0]!, { prompt: "all of it", cwd: temp("cwd"), may: "edit", signal: new AbortController().signal, onText: () => undefined, ...more });
+    expect(await run({})).toBe("new:own:all of it");
+    expect(await run({ isCode: true, resume: { session: "th", prompt: "only new" } })).toBe("th:high:only new");
+    expect(await run({ resume: { session: "gone", prompt: "only new" } })).toBe("new:own:all of it");
+    expect(await run({ prompt: "wait", onSteer: (steer: (text: string) => boolean) => steer("late") })).toBe("new:own:wait new:own:late");
+  });
+
   it.skipIf(process.platform === "win32")("says so when the program stops early, and stops with the chat", async () => {
     const turn = { prompt: "x", cwd: temp("cwd"), may: "edit" as const, signal: new AbortController().signal, onText: () => undefined };
     const broken = speaks("claude", `() => { console.error("limit reached"); process.exit(1); }`);
@@ -156,5 +180,103 @@ describe("a turn by an account", () => {
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 200);
     await expect(slow.run(slow.models()[0]!, { ...turn, signal: stop.signal })).rejects.toThrow("Stopped.");
+  });
+
+  describe.skipIf(process.platform === "win32")("goes on in one session", () => {
+    /** Keeps what it was started with and told, one line each, in a file beside it. Its session is gone when "gone" exists. */
+    const SESSION = `(m, out) => {
+      const fs = require("fs"), log = __filename + ".log", at = process.argv.indexOf("--resume");
+      if (m.type === "control_request") return fs.appendFileSync(log, JSON.stringify({ resume: at > 0 ? process.argv[at + 1] : null, system: m.request.appendSystemPrompt }) + "\\n");
+      if (at > 0 && fs.existsSync(__filename + ".gone")) return out({ type: "result", is_error: true, errors: ["No conversation found with session ID: x"] });
+      const said = m.message.content;
+      fs.appendFileSync(log, JSON.stringify({ said }) + "\\n");
+      if (!globalThis.begun) { globalThis.begun = true; out({ type: "system", subtype: "init", session_id: "s-1" }); }
+      const answer = () => { out({ type: "user", isReplay: true, message: { content: said } }); out({ type: "result", is_error: false, result: "Heard: " + said.split("\\n").pop() }); };
+      if (said.endsWith("fail")) return out({ type: "result", is_error: true, result: "limit reached" });
+      said.endsWith("slow") ? setTimeout(answer, 400) : answer();
+    }`;
+
+    async function chat() {
+      const dir = temp("session");
+      writeFileSync(join(dir, "CLAUDE.md"), "Use tabs.\n");
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "start"]]) execFileSync("git", args, { cwd: dir });
+      const accounts = speaks("claude", SESSION);
+      await accounts.check();
+      const program = (accounts as unknown as { find(id: string): string }).find("claude");
+      const home = temp("session-home");
+      const registry = new Registry(normalizeConfig({ providers: [{ id: "home", baseUrl: "http://home.test/v1" }], models: { "home/m": { roles: ["worker"], skills: ["code"], score: 0.9 } } }), async () => ["m"], () => accounts.models());
+      await registry.refresh();
+      const make = () => new ChatService({ registry, accounts, turn: async () => ({ content: "From the other model.", toolCalls: [] }), home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => dir });
+      const chats = make();
+      const { id } = await chats.create({ repo: dir, model: "claude/sonnet" });
+      const log = () => readFileSync(`${program}.log`, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { resume?: string | null; system?: string; said?: string });
+      return { chats, id, log, make, gone: () => writeFileSync(`${program}.gone`, "") };
+    }
+
+    it("sends only what is new, also after a restart, and always the project's instructions", async () => {
+      const { chats, id, log, make } = await chat();
+      await chats.ask(id, "one");
+      await chats.ask(id, "two");
+      expect(await make().ask(id, "three")).toBe("Heard: three");
+      expect(log().filter((l) => l.said).map((l) => l.said)).toEqual(["one", "two", "three"]);
+      expect(log().filter((l) => l.system).map((l) => l.resume)).toEqual([null, "s-1", "s-1"]);
+      for (const l of log().filter((x) => x.system)) expect(l.system).toContain("Use tabs.");
+    });
+
+    it("hears what another model said in between, and what failed", async () => {
+      const { chats, id, log } = await chat();
+      await chats.ask(id, "one");
+      await chats.setModel(id, "home/m");
+      await chats.ask(id, "asked the other");
+      await chats.setModel(id, "claude/sonnet");
+      await expect(chats.ask(id, "now fail")).rejects.toThrow("limit reached");
+      await chats.ask(id, "again");
+      const [failed, last] = log().filter((l) => l.said).slice(-2).map((l) => l.said!);
+      expect(failed).toContain("asked the other");
+      expect(failed).toContain("From the other model.");
+      expect(failed).not.toContain("Owner: one");
+      expect(last).toContain("now fail");
+    });
+
+    it("starts a new session with all of it when the old one is gone", async () => {
+      const { chats, id, log, gone } = await chat();
+      await chats.ask(id, "one");
+      gone();
+      expect(await chats.ask(id, "two")).toBe("Heard: two");
+      expect(log().at(-1)!.said).toContain("Owner: one\n\nYou: Heard: one");
+      expect(log().filter((l) => l.system).map((l) => l.resume)).toEqual([null, "s-1", null]);
+    });
+
+    it("passes on a message while it works, and answers one that came late", async () => {
+      const { chats, id, log } = await chat();
+      const answer = chats.ask(id, "be slow");
+      await new Promise((r) => setTimeout(r, 250));
+      await chats.send(id, "and this", undefined, undefined, true);
+      expect(await answer).toBe("Heard: and this\n\nHeard: be slow");
+      expect(log().filter((l) => l.said).map((l) => l.said)).toEqual(["be slow", "and this"]);
+      await chats.ask(id, "next");
+      expect(log().at(-1)!.said).toBe("next");
+    });
+
+    it("is told when it may do more or less than before", async () => {
+      const { chats, id, log } = await chat();
+      await chats.setMode(id, "plan");
+      await chats.ask(id, "one");
+      await chats.setMode(id, "build");
+      await chats.ask(id, "two");
+      await chats.ask(id, "three");
+      const said = log().filter((l) => l.said).map((l) => l.said!);
+      expect(said[1]).toMatch(/^\(The owner changed what you may do.*You can change files here/);
+      expect(said[2]).toBe("three");
+    });
+
+    it("forgets the session when the chat is cleared", async () => {
+      const { chats, id, log } = await chat();
+      await chats.ask(id, "one");
+      await chats.clear(id);
+      await chats.ask(id, "two");
+      expect(log().filter((l) => l.system).at(-1)!.resume).toBeNull();
+      expect(log().at(-1)!.said).toBe("two");
+    });
   });
 });

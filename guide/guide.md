@@ -213,6 +213,9 @@ Yes. Open **Settings**, then **Accounts**. It shows whether Claude, ChatGPT and 
 - What you ask goes to that company and counts toward your plan's limits. Which models you get, and whether a free plan is enough, is up to them.
 - Oriel never picks these models by itself. You choose one for a chat.
 - They answer live and use their own tools, not Oriel's. In **Allow** you are asked before a command that needs your yes. In **Auto** their own safety check decides. ChatGPT works in a sandbox without a network, and has to ask before it can push or reach another machine.
+- A chat goes on in one session of their program, so they remember all of it, also after a restart. You can add a message while they work. That session is kept by their program too, and stays there when you delete the chat in Oriel.
+- They follow the project's `AGENTS.md` and `CLAUDE.md`. The connectors you set up in their own apps work here as well.
+- In Code, ChatGPT thinks at least at its "high" level, because its light models otherwise say something is fixed when it isn't. That takes longer and uses more of your plan. Chat keeps the level you chose in ChatGPT.
 - Oriel uses OpenAI's sign-in, not the ChatGPT website, so chats from the website don't show up here.
 
 ### Oriel says no model is online

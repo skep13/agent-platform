@@ -9,6 +9,14 @@ import type { CheckRecord } from "./proof.js";
 import { previewsFolder, PreviewStore } from "./previews.js";
 
 /** A chat the owner can come back to: the conversation, where its working copy was, and the model in use. */
+export interface AccountSession {
+  account: string;
+  id: string;
+  seen: number;
+  /** What it was last told it may do. */
+  may: "read" | "edit" | "auto";
+}
+
 export interface SavedSession {
   id: string;
   /** The repository's top folder. */
@@ -23,6 +31,8 @@ export interface SavedSession {
   mode: "plan" | "build";
   /** It works by itself: the safety check in auto.ts answers for the owner. */
   auto?: true;
+  /** The Claude or ChatGPT session this chat goes on in, and how much of the history it has seen. */
+  accountSession?: AccountSession;
   history: AgentMessage[];
   /** What was said before the part that is now a summary, for the owner to read and the agent to search. Never sent to the model by itself. */
   earlier?: AgentMessage[];

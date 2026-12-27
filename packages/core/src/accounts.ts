@@ -120,7 +120,18 @@ export function chatgptModels(home = process.env.CODEX_HOME || join(homedir(), "
 }
 
 export interface AccountTurn {
+  /** Who it is here and what the project asks for. Given with every turn, since the mode can change. */
+  system?: string;
+  /** For a new session: what the owner says, with what was said before. */
   prompt: string;
+  /** Goes on in the program's own session, where it still knows everything. Its prompt has only what is new. */
+  resume?: { session: string; prompt: string };
+  /** The program's own session, as soon as it is known. */
+  onSession?: (session: string) => void;
+  /** Given once it runs: passes on what the owner adds while it works. False when it has just finished. */
+  onSteer?: (steer: (text: string) => boolean) => void;
+  /** Coding: with little thinking, the light models say a file is fixed without changing it. */
+  isCode?: boolean;
   cwd: string;
   /** read: look only. edit: change files here. auto: also run what the work needs. */
   may: "read" | "edit" | "auto";
@@ -212,11 +223,22 @@ export class Accounts {
 
   /** One answer from an account's own agent, working in the given folder. What it writes and does is passed on as it happens. */
   async run(model: Model, turn: AccountTurn): Promise<string> {
+    if (!turn.resume) return this.once(model, turn);
+    try {
+      return await this.once(model, turn);
+    } catch (e) {
+      // Its session was cleaned up, or belongs to another sign-in: start one that is told what was said.
+      if (turn.signal.aborted || !(e instanceof Error) || !NO_SESSION.test(e.message)) throw e;
+      return this.once(model, { ...turn, resume: undefined });
+    }
+  }
+
+  private async once(model: Model, turn: AccountTurn): Promise<string> {
     if (commandsNeedShield()) throw new Error(`${model.routeLabel} was not used. ${NO_DELEGATE}`);
     const [id, name] = model.name.split("/") as [AccountId, string];
     const file = this.find(id);
     if (!file) throw new Error(`${KINDS[id].name}'s program is not on this computer any more.`);
-    const launch = resolveLaunch(file, turnArgs(id, name, turn.may));
+    const launch = resolveLaunch(file, turnArgs(id, name, turn.may, turn.resume?.session));
     return new Promise((resolve, reject) => {
       const child = spawn(launch.command, launch.args, { cwd: turn.cwd, env: accountEnv(), detached: process.platform !== "win32", windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments });
       let trouble = "";
@@ -265,6 +287,7 @@ export class Accounts {
   }
 }
 
+const NO_SESSION = /No conversation found|no rollout found|thread not found/i;
 const GRACE_MS = 3_000;
 const NO = "The owner did not approve this. Do not try to get around it.";
 
@@ -286,9 +309,21 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
   const calls = new Map<string, string>();
   const nameOf = (tool: string, input: Said = {}): string => String(input.command ?? [tool, input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? ""].join(" ").trim());
   let hasText = false;
+  let given = 0;
+  let read = 0;
+  const answers: string[] = [];
+  const say = (content: string) => (given++, send({ type: "user", message: { role: "user", content } }));
   return {
-    start: () => send({ type: "user", message: { role: "user", content: turn.prompt } }),
+    start: () => {
+      if (turn.system) send({ type: "control_request", request_id: "start", request: { subtype: "initialize", appendSystemPrompt: turn.system } });
+      say(turn.resume?.prompt ?? turn.prompt);
+    },
     hear: (m) => {
+      if (m.type === "system" && m.subtype === "init" && typeof m.session_id === "string") {
+        turn.onSession?.(m.session_id);
+        turn.onSteer?.((text) => say(text) !== false);
+      }
+      if (m.type === "user" && m.isReplay === true) read++;
       if (m.type === "stream_event" && !m.parent_tool_use_id) {
         if (m.event?.type === "content_block_start" && m.event.content_block?.type === "text" && hasText) turn.onText("\n\n");
         if (m.event?.type === "content_block_delta" && m.event.delta?.type === "text_delta") {
@@ -310,8 +345,10 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
         if (tool === "AskUserQuestion" || tool === "ExitPlanMode") return void answer({ behavior: "deny", message: "Say this in your reply instead." });
         void ask(turn, nameOf(String(tool), input), typeof description === "string" ? `Claude: ${description}` : "Claude asks before this.").then((yes) => answer(yes ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: NO }));
       } else if (m.type === "result") {
-        if (m.is_error === true || typeof m.result !== "string") failed(String(m.result ?? m.subtype ?? "no answer"));
-        else done(m.result);
+        if (m.is_error === true || typeof m.result !== "string") return void failed([m.result, ...(Array.isArray(m.errors) ? m.errors : [])].filter(Boolean).join(" ") || String(m.subtype ?? "no answer"));
+        answers.push(m.result);
+        // Something the owner added came too late for this answer: it gets one of its own.
+        if (given === 1 || read >= given) done(answers.join("\n\n"));
       }
     },
   };
@@ -321,6 +358,13 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
 function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer: string) => void, failed: (why: string) => void): Talk {
   let answer = "";
   let speaking = "";
+  let thread = "";
+  let turnId = "";
+  let effort: { effort?: string } = {};
+  let nextId = 10;
+  const added = new Map<number, string>();
+  const late: string[] = [];
+  const input = (text: string) => [{ type: "text", text, text_elements: [] }];
   const START = 1;
   const THREAD = 2;
   const TURN = 3;
@@ -329,12 +373,32 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
     hear: (m) => {
       const p: Said = m.params ?? {};
       if (m.method === undefined) {
+        const text = added.get(m.id);
+        if (text !== undefined) {
+          added.delete(m.id);
+          if (m.error) late.push(text);
+          return;
+        }
         if (m.error) return failed(String(m.error.message ?? "refused"));
         if (m.id === START) {
           send({ method: "initialized" });
           const limits = { sandbox: turn.may === "read" ? "read-only" : "workspace-write", approvalPolicy: turn.may === "read" ? "never" : "on-request", approvalsReviewer: turn.may === "auto" ? "auto_review" : "user" };
-          send({ id: THREAD, method: "thread/start", params: { cwd: turn.cwd, ephemeral: true, ...limits, ...(model === "default" ? {} : { model }) } });
-        } else if (m.id === THREAD) send({ id: TURN, method: "turn/start", params: { threadId: m.result?.thread?.id, input: [{ type: "text", text: turn.prompt, text_elements: [] }] } });
+          send({ id: THREAD, method: turn.resume ? "thread/resume" : "thread/start", params: { ...(turn.resume ? { threadId: turn.resume.session, excludeTurns: true } : {}), cwd: turn.cwd, ...(turn.system ? { developerInstructions: turn.system } : {}), ...limits, ...(model === "default" ? {} : { model }) } });
+        } else if (m.id === THREAD) {
+          thread = String(m.result?.thread?.id);
+          turn.onSession?.(thread);
+          if (turn.isCode && ["none", "minimal", "low", "medium"].includes(m.result?.reasoningEffort)) effort = { effort: "high" };
+          send({ id: TURN, method: "turn/start", params: { threadId: thread, ...effort, input: input(turn.resume?.prompt ?? turn.prompt) } });
+        } else if (m.id === TURN) {
+          const isFirst = !turnId;
+          turnId = String(m.result?.turn?.id);
+          if (isFirst)
+            turn.onSteer?.((text) => {
+              const id = nextId++;
+              added.set(id, text);
+              return send({ id, method: "turn/steer", params: { threadId: thread, expectedTurnId: turnId, input: input(text) } }) !== false;
+            });
+        }
       } else if (m.id !== undefined) {
         if (m.method === "item/commandExecution/requestApproval" || m.method === "item/fileChange/requestApproval") {
           const command = typeof p.command === "string" ? p.command : m.method.includes("fileChange") ? "Change files outside its copy" : "Use the network";
@@ -350,7 +414,11 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
         if (item.type === "commandExecution") turn.onStep?.({ call: String(item.command), ok: item.status === "completed" && (item.exitCode ?? 0) === 0, output: String(item.aggregatedOutput ?? "") });
         if (item.type === "fileChange") turn.onStep?.({ call: `edit ${(item.changes ?? []).map((c: Said) => c.path).join(", ")}`, ok: item.status === "completed", output: "" });
       } else if (m.method === "turn/completed") {
-        if (p.turn?.status === "completed") done(answer);
+        // What came too late for this turn gets one of its own.
+        const more = [...late.splice(0), ...added.values()];
+        added.clear();
+        if (p.turn?.status === "completed" && more.length) send({ id: TURN, method: "turn/start", params: { threadId: thread, input: input(more.join("\n\n")) } });
+        else if (p.turn?.status === "completed") done(answer);
         else failed(String(p.turn?.error?.message ?? p.turn?.status));
       }
     },
@@ -358,10 +426,10 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
 }
 
 /** Settings a project brings along are left out, so a repository can't change what the program may do. */
-export function turnArgs(id: AccountId, model: string, may: AccountTurn["may"]): string[] {
+export function turnArgs(id: AccountId, model: string, may: AccountTurn["may"], session?: string): string[] {
   if (id === "claude") {
     const mode = { read: "plan", edit: "acceptEdits", auto: "auto" }[may];
-    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--strict-mcp-config", "--permission-prompt-tool", "stdio", "--permission-mode", mode, "--model", model];
+    return ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--setting-sources", "user", "--permission-prompt-tool", "stdio", "--permission-mode", mode, "--model", model, ...(session ? ["--resume", session] : [])];
   }
   if (id === "chatgpt") return ["app-server"];
   throw new Error("That account has no models.");
@@ -369,10 +437,11 @@ export function turnArgs(id: AccountId, model: string, may: AccountTurn["may"]):
 
 const PAST_CHARS = 24_000;
 
-/** These programs start fresh each time, so what was said before goes along. */
-export function accountPrompt(system: string, history: AgentMessage[], request: string): string {
+/** What was said in the chat that the program's own session has not seen: all of it for a new one, or what another model answered since. */
+export function accountPrompt(history: AgentMessage[], request: string): string {
+  if (!history.length) return request;
   const past = history.filter((m) => (m.role === "user" || m.role === "assistant") && (m.content ?? "").trim()).map((m) => `${m.role === "user" ? "Owner" : "You"}: ${m.content}`).join("\n\n");
-  return [system, ...(past ? [`Earlier in this chat:\n${past.length > PAST_CHARS ? `…${past.slice(-PAST_CHARS)}` : past}`] : []), `The owner now says:\n${request}`].join("\n\n");
+  return [...(past ? [`Earlier in this chat:\n${past.length > PAST_CHARS ? `…${past.slice(-PAST_CHARS)}` : past}`] : []), `The owner now says:\n${request}`].join("\n\n");
 }
 
 export function accountRoutes(accounts: Accounts): RouteMount {

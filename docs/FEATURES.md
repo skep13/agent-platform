@@ -54,7 +54,8 @@ Oriel is pre-1.0 and changing fast: expect breaking changes to config, the HTTP 
   asks, and so does an unclear answer. Only the owner's own turns use it.
 - **Accounts:** Claude and ChatGPT answer in chats through their own programs, in
   the chat's copy (`packages/core/src/accounts.ts`). Oriel only asks those programs
-  whether they are signed in. Nothing chooses these models by itself. GitHub's
+  whether they are signed in. A chat goes on in one session of the program, and
+  a message sent while it works is passed on. Nothing chooses these models by itself. GitHub's
   sign-in is shown too, for pushes and pull requests.
 - **Chat in the browser:** the web UI opens on a chat page with saved chats
   and history, step-by-step tool output, slash commands, a models panel, a
