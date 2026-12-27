@@ -318,9 +318,18 @@ export function Chat() {
 
   const start = async (repo?: string) => {
     const made = await call<Summary>("/api/chats", { ...(repo ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
-    if (made.branch && newWay !== "build") await call(`/api/chats/${made.id}/mode`, { mode: newWay });
+    let refused = "";
+    if (made.branch && newWay !== "build")
+      await call(`/api/chats/${made.id}/mode`, { mode: newWay }).catch((e) => {
+        // Only the owner may use Auto. Allow asks more, so it is safe to go on with. Read only is never skipped.
+        if (newWay !== "auto") throw e;
+        localStorage.setItem("way", "build");
+        setNewWay("build");
+        refused = `This session is in Allow: ${e instanceof Error ? e.message : String(e)}`;
+      });
     await refresh();
     await show(made.id);
+    if (refused) setNotice(refused);
     input.current?.focus();
     return made.id;
   };
