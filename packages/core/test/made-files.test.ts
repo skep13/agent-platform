@@ -28,4 +28,37 @@ describe("what a turn did to a folder", () => {
     expect(said).toContain("no longer there: move.txt");
     expect(said).not.toMatch(/not shown|old\.txt/);
   });
+
+  it("says when a file named without a folder went into one", () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-made-"));
+    mkdirSync(join(root, "lists"));
+    writeFileSync(join(root, "lists", "a.csv"), "x\n");
+    const madeWith = (request: string) => {
+      rmSync(join(root, "lists", "all.csv"), { force: true });
+      const made = new MadeFiles(root, request);
+      writeFileSync(join(root, "lists", "all.csv"), "name\nAnn\n");
+      return made.ask()!;
+    };
+    expect(madeWith("Merge lists/ into one all.csv.")).toContain("yours is lists/all.csv");
+    expect(madeWith("Merge them into lists/all.csv")).not.toContain("yours is");
+    expect(madeWith("Merge them into overall.csv")).not.toContain("yours is");
+  });
+
+  it("points at a readme until it was read", () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-made-"));
+    writeFileSync(join(root, "README.md"), "restocked is 1 when done\n");
+    const make = (earlier = "") => new MadeFiles(root, "Fix it", earlier);
+    const change = () => writeFileSync(join(root, "new.txt"), `${Math.random()}\n`);
+    const unread = make();
+    expect(unread.hint()).toContain("This folder has README.md");
+    rmSync(join(root, "new.txt"), { force: true });
+    change();
+    expect(unread.ask()).toContain("You have not read README.md");
+    const read = make();
+    read.note({ tool: "run_command", args: { command: "cat README.md" }, call: "", ok: true, output: "" } as never);
+    rmSync(join(root, "new.txt"));
+    change();
+    expect(read.ask() ?? "").not.toContain("You have not read");
+    expect(make("read_file README.md").hint()).toBe("");
+  });
 });

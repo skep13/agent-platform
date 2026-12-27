@@ -24,6 +24,7 @@ change between versions. Newest first.
 - **A computer of its own, if you give it one.** **Settings**, **Its own computer**: a Linux machine, usually a virtual one, whose screen the agent
   can see and use, with a model that can see pictures. You watch beside the chat and can take over, such as to sign in. It goes over your own ssh,
   so there is no port to open and no password to save. It is off until you turn it on.
+- **Chat reads a folder's readme** before it works on the files, and puts a file you name without a folder in the top one.
 - **Local models miss less when they code.** After a function takes something else, Oriel names the files that use it and weren't changed. It also shows
   lines like the one that was fixed. A test command that ran no test no longer counts as a failed one.
 

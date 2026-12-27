@@ -1194,7 +1194,7 @@ export class ChatService {
     const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
     const turn = this.guard.turnFn(this.deps.turn, () => this.jobOf(l, job.by));
     const did: string[] = [];
-    const made = auto && this.kindOf(l) === "chat" ? new MadeFiles(this.rootOf(l)) : undefined;
+    const made = auto && this.kindOf(l) === "chat" ? new MadeFiles(this.rootOf(l), label, JSON.stringify(l.history)) : undefined;
     const named = auto ? new NamedCommands(label, this.rootOf(l)) : undefined;
     delete l.whyRefused;
     const reviewer: Reviewer | undefined = auto ? { provider, model: model.name, turn, said: () => l.ownerTurns.map((t) => t.text), did: () => did, signal } : undefined;
@@ -1226,7 +1226,7 @@ export class ChatService {
         turn,
         task: expanded,
         root: this.rootOf(l),
-        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name, kind)}${previewing.length && (kind === "code" || l.mode === "build") ? PREVIEW_NOTE : ""}${auto ? AUTO_NOTE : ""}`,
+        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name, kind)}${previewing.length && (kind === "code" || l.mode === "build") ? PREVIEW_NOTE : ""}${auto ? AUTO_NOTE : ""}${made?.hint() ?? ""}`,
         ...(known ? { notes: { text: known, level } } : {}),
         history: l.history,
         tools,
@@ -1248,6 +1248,7 @@ export class ChatService {
         onStep: (s) => {
           if (DOES_SOMETHING.has(s.tool ?? "")) did.push(`${s.tool === "run_command" ? this.hide(String(s.args?.command ?? s.call)) : s.call} (${outcome(s.call, s.ok, s.output)})`);
           named?.note(s);
+          made?.note(s);
           watch.note(s);
           if (s.tool === "run_command") this.notePull(l, String(s.args?.command ?? ""), s.output, s.ok);
           onStep(s);
