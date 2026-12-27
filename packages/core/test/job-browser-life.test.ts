@@ -183,6 +183,19 @@ describe.runIf(Boolean(findChrome()))("the life of a job's browser, with real Ch
     expect((await w.use("browser_read")).output).toContain("The browser is off for this job now");
   });
 
+  it("says nothing of a page after it said it closed", async () => {
+    const w = await world({ "shop.example/": page("small") }, { limits: { pages: 1 } });
+    const inner = w.browser as unknown as { readAgain(script: string): Promise<unknown>; end(reason: string): void };
+    const read = inner.readAgain.bind(inner);
+    inner.readAgain = async (script) => {
+      const said = await read(script);
+      inner.end("it was over its limit");
+      return said;
+    };
+    await w.use("browser_open", { url: w.at("shop.example/") });
+    expect(w.news.map((n) => n.phase)).toEqual(["closed"]);
+  });
+
   it("closes for good at its limit of pages, bytes, time or memory, and says which", async () => {
     const isMemoryLimited = process.platform !== "win32";
     const pages: Pages = { "shop.example/": page("small"), "shop.example/big": page("x".repeat(1_500_000)), "shop.example/hungry": page(`<script>window.held = []; setInterval(() => held.push(new Uint8Array(40_000_000).fill(1)), 50)</script>`) };

@@ -587,6 +587,8 @@ export class JobBrowser {
   }
 
   private tell(news: JobBrowserNews): void {
+    // A page being read when it closed would come after the news that it closed.
+    if (news.phase === "page" && this.ended !== undefined) return;
     const said = JSON.stringify(news);
     if (said === this.lastNews) return;
     this.lastNews = said;
