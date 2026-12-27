@@ -50,6 +50,14 @@ describe("a command that goes on in the background", () => {
     expect((await check.run({ id: "c1" }, ctx)).output).toContain("no command c1");
   }, 20_000);
 
+  it.skipIf(process.platform === "win32").each([[true], [false]])("stops what a command leaves running after it, and says so (in the background: %s)", async (background) => {
+    const { ctx, run } = setUp();
+    const { ok, output } = await run.run({ command: "sh -c 'sleep 60 >/dev/null 2>&1 & echo left $!'", background }, ctx);
+    expect({ ok, output }).toMatchObject({ ok: true, output: expect.stringMatching(/left \d+\n\[What it left running was stopped\./) });
+    await expect.poll(() => alive(Number(/left (\d+)/.exec(output)![1]))).toBe(false);
+    expect((await run.run({ command: "echo hi" }, ctx)).output.trim()).toBe("hi");
+  }, 20_000);
+
   it("ends with the turn when the owner stops it, and never waits for something typed", async () => {
     const { ctx, run, background } = setUp();
     const stop = new AbortController();

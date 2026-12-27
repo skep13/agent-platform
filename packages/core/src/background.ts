@@ -44,6 +44,19 @@ function signalGroup(job: Job, signal: NodeJS.Signals): void {
   }
 }
 
+/** Ends what a command left running after it ended itself: nobody would see it or stop it later. True when there was something. */
+function endLeftovers(job: Job): boolean {
+  if (ON_WINDOWS || job.child.pid === undefined) return false;
+  try {
+    process.kill(-job.child.pid, "SIGTERM");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const LEFTOVERS_ENDED = "What it left running was stopped. To keep a program running, start it by itself, without &, with background set to true.";
+
 const wait = (ms: number, signal?: AbortSignal): { over: Promise<void>; cancel: () => void } => {
   let cancel = (): void => undefined;
   const over = new Promise<void>((resolve) => {
@@ -94,7 +107,7 @@ export class Background {
     job.exit = new Promise<void>((resolve) => {
       const end = (how: string): void => {
         if (job.ended !== undefined) return;
-        job.ended = how;
+        job.ended = endLeftovers(job) ? `${how} ${LEFTOVERS_ENDED}` : how;
         everyJob.delete(job);
         launch.done?.();
         resolve();
@@ -126,9 +139,8 @@ export class Background {
     const text = headTail(opts.clean(job.output), SHOWN_CHARS);
     job.unread = "";
     if (job.ended !== undefined) {
-      // What it left running in its group belongs to it, unless it was asked to stay.
-      if (!opts.inBackground) signalGroup(job, "SIGTERM");
-      return job.code === 0 ? ok(text || "(no output)") : fail(`${text}\n${job.ended}`.trim());
+      if (job.code === 0) return ok([text, job.ended.includes(LEFTOVERS_ENDED) ? `[${LEFTOVERS_ENDED}]` : ""].filter(Boolean).join("\n") || "(no output)");
+      return fail(`${text}\n${job.ended}`.trim());
     }
     this.jobs.set(job.id, job);
     const how = opts.inBackground ? "It is running in the background" : `It has not ended after ${Math.round(opts.waitMs / 1000)} seconds, so it goes on in the background`;
