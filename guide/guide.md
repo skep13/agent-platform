@@ -184,8 +184,8 @@ You need Node 22 or newer, Git, and a model server such as Ollama. On Linux or a
 ```
 git clone https://github.com/skep13/agent-platform
 cd agent-platform
-git checkout v0.1.1
-sh scripts/install.sh --ref v0.1.1 --service
+git checkout v0.2.0
+sh scripts/install.sh --ref v0.2.0 --service
 ~/.local/bin/annex open
 ```
 
@@ -246,6 +246,18 @@ If you installed it with the install script, it looks on GitHub for a new releas
 
 Installed another way? Update it the way you installed it.
 
+### What are Chat and Code?
+Also: switch tabs sides coding programming difference separate sessions
+
+The switch at the top of the list has two sides:
+
+- **Chat** is for questions, writing, looking things up and your shared files. Chats are listed by day.
+- **Code** is for working on a project. Choose the project first. Its sessions are listed together, with what changed and what was tested.
+
+In Code, Oriel gets instructions made for programming. When it changes a line, it also looks for the same line in the project's other files, and has to deal with those before it says it is done.
+
+Memory, skills and settings are the same on both sides. Your older chats are on the side that fits where they worked.
+
 ### How do I let Oriel work on my files?
 Also: folder workspace code repository git edit project changes apply diff undo
 
@@ -256,12 +268,12 @@ tasks:
   workspace: ~/code/my-project
 ```
 
-Then choose the project from the folder button under the message box. Oriel edits a copy. Type `/diff` to see what changed, `/undo` to take back the last change, `/apply` to put the rest in your own files, or `/discard` to throw it all away.
+Then turn to **Code** and choose the project. Oriel edits a copy. Type `/diff` to see what changed, `/undo` to take back the last change, `/apply` to put the rest in your own files, or `/discard` to throw it all away.
 
 ### How do I open a folder in Oriel?
 Also: attach folder directory open project upload drag drop work in place
 
-Choose the folder button under the message box, then **Open a folder**. Or type `/folder`. Go to the folder and choose **Open**. Oriel uses it where it is, so nothing is uploaded or copied into Oriel.
+Turn to **Code** and choose **Open a folder**. Or type `/folder`. Go to the folder and choose **Open**. Oriel uses it where it is, so nothing is uploaded or copied into Oriel.
 
 - In a Git repository Oriel can edit. It works on its own copy, and `/apply` puts the changes in your files.
 - In any other folder it can only read.

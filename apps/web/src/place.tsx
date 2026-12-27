@@ -50,7 +50,7 @@ interface MenuProps {
 export function PlaceMenu({ place, repos, folders, canOpen, disabled, pick, browse }: MenuProps) {
   const listed = repos.find((r) => r.path === place);
   const others = canOpen ? folders.filter((f) => !repos.some((r) => r.path === f)) : [];
-  const title = place ? (listed?.name ?? folderName(place)) : "Shared files";
+  const title = place ? (listed?.name ?? folderName(place)) : "Choose a project";
   return (
     <ChipMenu name={`Folder: ${title}`} disabled={disabled} label={<><Icon name="folder" size={14} /><span>{title}</span></>}>
       {(close) => {
@@ -58,7 +58,6 @@ export function PlaceMenu({ place, repos, folders, canOpen, disabled, pick, brow
         return (
           <>
             <div className="choices">
-              <Choice on={!place} title="Shared files" choose={() => choose("")} />
               {repos.map((r) => <Choice key={r.path} on={r.path === place} title={r.name} hint="Project" choose={() => choose(r.path)} />)}
               {others.map((f) => <Choice key={f} on={f === place} title={folderName(f)} choose={() => choose(f)} />)}
             </div>

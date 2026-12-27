@@ -9,6 +9,7 @@ import { runAgent, type AgentStep } from "./agent.js";
 import { exploreTool } from "./explore.js";
 import { lastSaid, secondLookOn, setSecondLook, takeSecondLook } from "./second-look.js";
 import { describeChecks } from "./harness.js";
+import { codeSystem, type ChatKind } from "./coding.js";
 import { applyMessage, noteChecks, proofOf, type CheckRecord, type Proof } from "./proof.js";
 import { DEFAULT_CONFIG, loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
@@ -148,11 +149,11 @@ export const quoted = (text: string): string =>
     .join("\n");
 
 /** The system prompt for a chat: the house rules, the mode, a short overview of the files and the project's own instructions. */
-export function chatSystemPrompt(mode: "plan" | "build", root: string, instructionsFromOwner = true, name = DEFAULT_CONFIG.brand.name): string {
+export function chatSystemPrompt(mode: "plan" | "build", root: string, instructionsFromOwner = true, name = DEFAULT_CONFIG.brand.name, kind: ChatKind = "code"): string {
   const instructions = loadInstructions(root);
   const overview = repoOverview(root);
   const shown = instructionsFromOwner ? `${OWNER_INSTRUCTIONS}\n${instructions}` : `${UNTRUSTED_INSTRUCTIONS}\n${quoted(instructions)}`;
-  return `${chatSystem(name)}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\n${shown}` : ""}`;
+  return `${kind === "code" ? codeSystem(name) : chatSystem(name)}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\n${shown}` : ""}`;
 }
 
 /** What an "always" answer remembers. A program name for ordinary commands; the whole command for fetch, git and MCP, where the target matters. */
@@ -380,7 +381,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const system = () => {
     const instructions = loadInstructions(sandbox.path);
     const overview = repoOverview(sandbox.path);
-    return `${chatSystem(brandName)}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\nProject instructions from the owner:\n${instructions}` : ""}`;
+    return `${codeSystem(brandName)}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\nProject instructions from the owner:\n${instructions}` : ""}`;
   };
 
   if (io.banner) {

@@ -45,6 +45,11 @@ const relay: [string, string, string][] = [
   ["You", "Decide", "Approve it, ask for a change or throw it away. Your project stays as it was until you apply the work."],
 ];
 
+const sides: [string, string, string[]][] = [
+  ["Chat", "Questions, writing, looking things up and your own files.", ["Remembers what you approve", "Searches the web and your old chats", "Learns how you like things done, as skills you can read"]],
+  ["Code", "Work on a project, in a copy of it.", ["Looks for the same mistake in your other files", "Runs your tests, and shows which ones really passed", "Changes your files only when you apply the work"]],
+];
+
 /* Word for word what the core says beside Apply (packages/core/src/proof.ts). */
 const proofs: [string, string, string[]][] = [
   ["Proven", "Applies straight away", ["Checked: npm test passed on exactly these files."]],
@@ -60,7 +65,7 @@ const tiers: [string, string][] = [
 ];
 
 const ways: [string, string][] = [
-  ["Web app", "Chat, tasks, files and settings. Installs on your phone for approvals."],
+  ["Web app", "Chat, Code, tasks, files and settings, on your computer or in your phone's browser."],
   ["Terminal", "Every job from the command line, and an interactive chat in the current folder."],
   ["Desktop", "A Mac, Windows and Linux app. You build it from source for now."],
   ["Telegram and Discord", "Ask, approve and get results from a chat app you already use."],
@@ -135,7 +140,21 @@ export function PersonalSite() {
           <p className="mt-6 max-w-2xl leading-relaxed text-muted">It is on from the start, with any model, for chats that work on a git repository. What was checked is written into the merge too. Passing tests only show what the tests cover, so the changes are there to read as well.</p>
       </Section>
 
-      <Section id="how" tint>
+      <Section id="sides" tint>
+          <H2>Chat for the day, Code for the project</H2>
+          <ul className="mt-10 grid gap-3 lg:grid-cols-2">
+            {sides.map(([title, text, points]) => (
+              <li key={title} className="rounded-ui-lg bg-ground p-6">
+                <h3 className="font-head text-2xl font-semibold tracking-tight">{title}</h3>
+                <p className="mt-3 leading-relaxed text-muted">{text}</p>
+                <ul className="mt-5 space-y-2">{points.map((point) => <li key={point} className="leading-relaxed">{point}</li>)}</ul>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-6 max-w-2xl leading-relaxed text-muted">Both share one memory, one set of skills and one set of settings. Give the agent a name, a picture and a logo of your own, and carry on from your phone.</p>
+      </Section>
+
+      <Section id="how">
           <H2>What happens to a request</H2>
           <ol className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {relay.map(([who, verb, text], i) => (
@@ -149,7 +168,7 @@ export function PersonalSite() {
           <p className="mt-6 max-w-2xl leading-relaxed text-muted">Every step is kept on the task's timeline, with the model that took it. One model can fill more than one role, so {PERSONAL} works with a single model too.</p>
       </Section>
 
-      <Split id="control" title="You set how far it goes" intro="Each level adds to the one before. Going online or publishing, such as pushing a branch, is asked about every time.">
+      <Split id="control" title="You set how far it goes" intro="Each level adds to the one before. Going online or publishing, such as pushing a branch, is asked about every time." tint>
         <dl className="rows">
           {tiers.map(([t, d], i) => (
             <div key={t} className="grid gap-x-6 gap-y-1 py-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
@@ -164,7 +183,7 @@ export function PersonalSite() {
         <p className="mt-6 max-w-xl leading-relaxed text-muted">Jobs that run while you are away use a sandbox on Linux and macOS. Where there is no sandbox, their commands are refused.</p>
       </Split>
 
-      <Split id="models" title="Your models, one file" intro="Local servers, API keys, and your own Claude Code or Codex sign-in for coding. Mark a project local-only and its work never goes to a cloud model." tint>
+      <Split id="models" title="Your models, one file" intro="Local servers, API keys, and your own Claude Code or Codex sign-in for coding. Mark a project local-only and its work never goes to a cloud model.">
         <Commands title="config.yaml" code={config} />
         <h3 className="mt-12 text-lead font-semibold">Ways to use it</h3>
         <dl className="rows mt-4">
@@ -178,6 +197,7 @@ export function PersonalSite() {
         id="install"
         title="Install it"
         intro={<>You need git, Node 22 or newer, and a model server. The command is still called <code className="font-mono text-ui text-fg">annex</code>, {PERSONAL}'s earlier name, and will change later.</>}
+        tint
       >
         <div className="space-y-6">
           <Commands title="1. Get it and build it" code={INSTALL_COMMANDS} />
@@ -189,14 +209,14 @@ export function PersonalSite() {
         </p>
       </Split>
 
-      <Split id="status" title="Where it is now" intro="It is used every day, and still changes fast. Expect breaking changes before 1.0, and keep it away from data you can't afford to lose." tint>
+      <Split id="status" title="Where it is now" intro="It is used every day, and still changes fast. Expect breaking changes before 1.0, and keep it away from data you can't afford to lose.">
         <Status
-          works={["Chat, tasks and coding jobs with review", "Proof of what was tested, before you apply a chat's changes", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Annex's sandbox, tools and desktop from a chat", "Linux, macOS, Windows and Docker"]}
+          works={["Chat, Code, tasks and coding jobs with review", "Proof of what was tested, before you apply a chat's changes", "A name, picture and logo of your own", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Annex's sandbox, tools and desktop from a chat", "Linux, macOS, Windows and Docker"]}
           notYet={["A desktop download, ready to open", "The oriel command", "A phone app in the app stores", "Email and calendar"]}
         />
       </Split>
 
-      <Section>
+      <Section tint>
         <div className="grid items-end gap-8 md:grid-cols-[1.4fr_auto]">
           <div>
             <H2>Need more than your own machine?</H2>
