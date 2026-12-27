@@ -46,8 +46,8 @@ const relay: [string, string, string][] = [
 ];
 
 const sides: [string, string, string[]][] = [
-  ["Chat", "Questions, writing, looking things up and your own files.", ["Remembers what you approve", "Searches the web and your old chats", "Learns how you like things done, as skills you can read"]],
-  ["Code", "Work on a project, in a copy of it.", ["Asks you as it goes, or works alone in Auto", "Looks for the same mistake in your other files", "Runs your tests, and shows which ones really passed", "Pushes and opens pull requests when you ask", "Changes your files only when you apply the work"]],
+  ["Chat", "Everyday jobs, from a question to changing your files.", ["Changes the files you share with it, and copies folders under 200 MB first", "Runs commands, and reaches your other machines over SSH", "Searches the web and your old chats", "Remembers what matters, and learns skills you can read"]],
+  ["Code", "Work on a project, in a copy of it.", ["Uses your own models, or your Claude or ChatGPT sign-in", "Looks for the same mistake in your other files", "Runs your tests, and shows which ones really passed", "Pushes and opens pull requests when you ask", "Changes your files only when you apply the work"]],
 ];
 
 /* Word for word what the core says beside Apply (packages/core/src/proof.ts). */
@@ -58,10 +58,9 @@ const proofs: [string, string, string[]][] = [
 ];
 
 const tiers: [string, string][] = [
-  ["Read only", "Reads the files in its folder. Changes nothing."],
-  ["Edit", "Also edits, in its own copy of your repository."],
-  ["Commands", "Also runs commands on your allowed list, such as your tests."],
-  ["Ask first", "Asks you about any other command, one at a time."],
+  ["Read only", "Looks and plans. Nothing changes."],
+  ["Allow", "Makes changes, and asks you before commands that matter. New chats start here."],
+  ["Auto", "Carries on alone until the work is done. A model checks each command that reaches further against what you asked for."],
 ];
 
 const ways: [string, string][] = [
@@ -102,7 +101,7 @@ export function PersonalSite() {
           <Pill tone="accent">In development, open source</Pill>
           <div className="mt-5"><H1><Words text="Your own AI agent, on your own machines." /></H1></div>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted">
-            Ask it something or hand it a job. {PERSONAL} picks one of your models for the work, keeps your own files as they are, and shows you what was really tested before you apply anything.
+            Ask it something or hand it a job. {PERSONAL} picks one of your models for the work, asks before the steps that matter, and shows you what was really tested before code reaches your project.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <BtnTo primary page="personal-site" section="install">Install {PERSONAL}</BtnTo>
@@ -168,7 +167,7 @@ export function PersonalSite() {
           <p className="mt-6 max-w-2xl leading-relaxed text-muted">Every step is kept on the task's timeline, with the model that took it. One model can fill more than one role, so {PERSONAL} works with a single model too.</p>
       </Section>
 
-      <Split id="control" title="You set how far it goes" intro="Each level adds to the one before. Going online or publishing, such as pushing a branch, is asked about every time." tint>
+      <Split id="control" title="You set how far it goes" intro="One button beside the message box, for each chat. Watch it closely, or leave it to work." tint>
         <dl className="rows">
           {tiers.map(([t, d], i) => (
             <div key={t} className="grid gap-x-6 gap-y-1 py-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
@@ -180,10 +179,10 @@ export function PersonalSite() {
             </div>
           ))}
         </dl>
-        <p className="mt-6 max-w-xl leading-relaxed text-muted">Jobs that run while you are away use a sandbox on Linux and macOS. Where there is no sandbox, their commands are refused.</p>
+        <p className="mt-6 max-w-xl leading-relaxed text-muted">Even in Auto it waits for your yes before some things that can't be undone, such as a forced push or deleting a repository. The check is made by a model and can be wrong.</p>
       </Split>
 
-      <Split id="models" title="Your models, one file" intro="Local servers, API keys, and your own Claude Code or Codex sign-in for coding. Mark a project local-only and its work never goes to a cloud model.">
+      <Split id="models" title="Your models, one file" intro="Local servers, API keys, and your own Claude or ChatGPT sign-in, through their official apps. Mark a project local-only and its work never goes to a cloud model.">
         <Commands title="config.yaml" code={config} />
         <h3 className="mt-12 text-lead font-semibold">Ways to use it</h3>
         <dl className="rows mt-4">
@@ -211,7 +210,7 @@ export function PersonalSite() {
 
       <Split id="status" title="Where it is now" intro="It is used every day, and still changes fast. Expect breaking changes before 1.0, and keep it away from data you can't afford to lose.">
         <Status
-          works={["Chat, Code, tasks and coding jobs with review", "Proof of what was tested, before you apply a chat's changes", "A name, picture and logo of your own", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Annex's sandbox, tools and desktop from a chat", "Linux, macOS, Windows and Docker"]}
+          works={["Chat, Code, tasks and coding jobs with review", "Read only, Allow and Auto in every chat", "Everything a chat starts with, shown in Settings", "Proof of what was tested, before you apply a chat's changes", "A name, picture and logo of your own", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Linux, macOS, Windows and Docker"]}
           notYet={["A desktop download, ready to open", "The oriel command", "A phone app in the app stores", "Email and calendar"]}
         />
       </Split>
@@ -220,7 +219,7 @@ export function PersonalSite() {
         <div className="grid items-end gap-8 md:grid-cols-[1.4fr_auto]">
           <div>
             <H2>Need more than your own machine?</H2>
-            <p className="mt-4 max-w-xl leading-relaxed text-muted">{GLOBAL} is our shared network, where members' models work on each other's projects. Link it, and {PERSONAL} can also try code in a clean sandbox, use tools members made, and open pages on a shared desktop. It asks before it sends anything, and works fine without it.</p>
+            <p className="mt-4 max-w-xl leading-relaxed text-muted">{GLOBAL} is our shared network, where members' models work on each other's projects. {PERSONAL} works fine without it. If you want, one command links the two, so {PERSONAL} can start fixes for your projects that were made there.</p>
           </div>
           <div className="flex flex-wrap gap-3"><BtnTo page="annex-site">See {GLOBAL}</BtnTo></div>
         </div>
