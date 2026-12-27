@@ -390,7 +390,7 @@ Open **Settings** and choose **Telegram** or **Discord**, then follow the steps 
 Also: connect key token annex tab together both ar_
 
 1. In Annex, open **My models** and choose **Get a key for Oriel**.
-2. In Oriel, open **Settings**, then **Annex**, and paste the key.
+2. In Oriel, type `/annex` in the message box, choose it, and paste the key.
 
 Your chats can then use Annex's sandbox, desktop and tools. Oriel shows you what it will send and asks every time. Linking doesn't put your model on Annex: the connector does that.
 

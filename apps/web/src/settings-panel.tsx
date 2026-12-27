@@ -28,7 +28,6 @@ export function Settings({ online, you, open, commands, secondLook }: { online: 
         {panel("models", "brain", "Models", "Which are online, and which one to use", `${online} online`)}
         {panel("accounts", "person", "Accounts", "Claude, ChatGPT and GitHub")}
         {panel("schedules", "clock", "Scheduled jobs", "Work it does by itself at set times")}
-        <a href="#annex">{inside("globe", "Annex", "The shared network of models")}</a>
         {secondLook}
       </section>
       <section>
