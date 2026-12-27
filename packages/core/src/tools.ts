@@ -80,6 +80,9 @@ function hostEnv(): Record<string, string> {
   return env;
 }
 
+/** For a command the owner allowed outside any jail: it may use the keys their SSH agent holds, as in their own terminal. */
+const ownersEnv = (): Record<string, string> => ({ ...hostEnv(), ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}) });
+
 type Runner = { launch: Launch } | { refused: string };
 
 export interface RunWithSecret {
@@ -138,8 +141,8 @@ function runnerFor(words: string[], ctx: ToolContext, given?: RunWithSecret): Ru
   }
   if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
   if (commandsNeedShield() && !jailAvailable()) return { refused: NO_SHIELD };
-  if (programName(words[0]!) === "git") return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), hardenedGit: true } };
-  if (!commandsNeedShield()) return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), canReachAStore: true } };
+  if (programName(words[0]!) === "git") return { launch: { file: words[0]!, args: words.slice(1), env: ownersEnv(), hardenedGit: true } };
+  if (!commandsNeedShield()) return { launch: { file: words[0]!, args: words.slice(1), env: ownersEnv(), canReachAStore: true } };
   const shielded = shield(words[0]!, words.slice(1), ctx.root);
   return { launch: { ...shielded, env: { ...hostEnv(), ...shielded.env } } };
 }
@@ -396,7 +399,7 @@ const runCommand: Tool = {
     const { words, tier, reason } = classifyCommand(command, ctx.policy);
     if (reason !== null) {
       if (!ctx.approve) throw new Error(reason);
-      if (!(await ctx.approve({ command, reason, tier }))) return { ...fail(`The owner did not approve "${command}". Use an allowed program or change approach.`), ran: false };
+      if (!(await ctx.approve({ command, reason, tier, program: true }))) return { ...fail(`The owner did not approve "${command}". Use an allowed program or change approach.`), ran: false };
     }
     return runProgram(words, ctx);
   },

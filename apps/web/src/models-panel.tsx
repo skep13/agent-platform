@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { call } from "./chat-lib";
+import { groupModels, ModelGroups } from "./model-groups";
 
 type Fail = (e: unknown) => void;
 interface Providers {
@@ -16,7 +17,7 @@ interface Shown {
 const OWN = "own";
 
 /** The models it can use, and adding more: what is running here in one click, a service with its key, or an address. */
-export function ModelsPanel({ models, current, busy, pick, changed, fail }: { models: Shown[]; current: string | null | undefined; busy: boolean; pick: (id: string) => void; changed: () => void; fail: Fail }) {
+export function ModelsPanel({ models, current, busy, pick, accounts, changed, fail }: { models: Shown[]; current: string | null | undefined; busy: boolean; pick: (id: string) => void; accounts: () => void; changed: () => void; fail: Fail }) {
   const [p, setP] = useState<Providers | null>(null);
   const [adding, setAdding] = useState(false);
   const [what, setWhat] = useState(OWN);
@@ -69,18 +70,7 @@ export function ModelsPanel({ models, current, busy, pick, changed, fail }: { mo
         </div>
       ))}
       {!p.connected.length && !p.found.length && <p className="dim">No models yet. Start Ollama or LM Studio on this computer and look again, or add one below.</p>}
-      {models.length > 0 && (
-        <ul>
-          {models.map((m) => (
-            <li key={m.id}>
-              <button className={current === m.id ? "tc-on" : ""} disabled={busy} onClick={() => pick(m.id)}>
-                <span>{m.id}</span>
-                <small>{m.skills.join(", ") || m.roles.join(", ")}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {models.length > 0 && <ModelGroups models={models} current={current} disabled={busy} hint={(m) => m.skills.join(", ") || m.roles.join(", ") || undefined} pick={pick} />}
       {adding ? (
         <form className="you-form" onSubmit={submit}>
           <label>
@@ -112,6 +102,7 @@ export function ModelsPanel({ models, current, busy, pick, changed, fail }: { mo
           {problem && <p className="notice" role="alert">{problem}</p>}
           <div className="actions">
             <button className={models.length || p.found.length ? "" : "primary"} onClick={() => setAdding(true)}>Add a model</button>
+            {!["ChatGPT", "Claude"].every((name) => groupModels(models).some((g) => g.name === name)) && <button onClick={accounts}>Use ChatGPT or Claude</button>}
             <button onClick={() => void call("/api/models/refresh", {}).then(() => (changed(), load()), fail)}>Look again</button>
           </div>
         </>

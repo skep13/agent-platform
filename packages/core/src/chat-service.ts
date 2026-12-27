@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, relative, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { chatSystemPrompt, approvalKey, expandMentions, rememberable } from "./chat.js";
 import { asksEveryTime, type Tier } from "./safety.js";
 import { detectRuntime, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector } from "./containers.js";
@@ -33,8 +33,12 @@ import type { ChatFilter } from "./chat-search.js";
 import { chatOnSharedFolder, isSharedFolder, opensOnSharedFolder } from "./shared-folder.js";
 import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
 import type { Browser } from "./browser.js";
+import { loadInstructions } from "./instructions.js";
+import { ACCOUNT_PROVIDER, accountPrompt, type Accounts } from "./accounts.js";
+import { DEFAULT_CONFIG } from "./config.js";
+import { AUTO_NOTE, decide, type Reviewer } from "./auto.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
-import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
+import { newSessionId, SessionStore, type AccountSession, type SavedSession } from "./sessions.js";
 import type { ScheduleCreator } from "./schedules.js";
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
 import { startRunTool, type RunRequest } from "./run-tool.js";
@@ -76,18 +80,35 @@ export type ChatEvent =
   | { type: "notice"; text: string }
   | { type: "done"; summary: string; stopReason: string; checks?: CheckReport }
   | { type: "error"; message: string }
-  | { type: "mode"; mode: Mode }
+  | { type: "mode"; mode: Mode; auto?: true }
   | { type: "model"; model: string }
   | { type: "handoff"; task: string; request: string }
   | { type: "preview"; preview: Preview }
   | { type: "secret"; name: string; use: string }
   | ({ type: "budget" } & BudgetNotice);
 
+/** Long enough to be left alone for hours. The context is summarised on the way. */
+const AUTO_TURNS = 400;
+const AUTO_COMMAND_MS = 20 * 60_000;
+
+const MAY = {
+  read: "You can look but not change anything.",
+  edit: "You can change files here. The owner is asked about commands that need their yes.",
+  auto: AUTO_NOTE.trim(),
+};
+
+/** Claude reads a project's instructions by itself only in folders it was told to trust, and Codex reads only AGENTS.md. */
+function projectNotes(account: string, root: string): string {
+  if (account === "chatgpt" && existsSync(join(root, "AGENTS.md"))) return "";
+  const text = loadInstructions(root);
+  return text ? `Project instructions from the owner. A line that starts with @ names another file to read, and a long file is cut here, so read the rest:\n${text}` : "";
+}
+
 export type ChatStatus = "idle" | "running" | "waiting";
 export type Mode = "plan" | "build";
 export type Decision = "once" | "always" | "deny";
 
-export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void; tier?: Tier; secret?: string; ownerOnly?: boolean }) => Promise<boolean>;
+export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void; tier?: Tier; secret?: string; ownerOnly?: boolean; program?: true }) => Promise<boolean>;
 
 export type RunStarter = (given: RunRequest) => { id: string; name: string };
 
@@ -107,6 +128,7 @@ export interface ChatSummary {
   branch: string;
   model: string | null;
   mode: Mode;
+  auto?: true;
   status: ChatStatus;
   updated: string;
   created: string;
@@ -131,6 +153,8 @@ export interface ChatServiceDeps {
   /** The app's name (brand.name), which the agent uses for itself. */
   name?: string;
   turn: TurnFn;
+  /** The owner's own Claude and ChatGPT sign-ins. */
+  accounts?: Accounts;
   /** Folder for saved chats (the same one the terminal uses, ~/.annex). */
   home: string;
   /** Where working copies are made. */
@@ -203,6 +227,11 @@ interface Live {
   approver?: Approver;
   log: { seq: number; event: ChatEvent }[];
   listeners: Set<(seq: number, event: ChatEvent) => void>;
+  /** Only the owner turns this on, and only their own turns use it. */
+  auto?: true;
+  accountSession?: AccountSession;
+  /** Passes a message on to a Claude or ChatGPT session that is working. */
+  steer?: (text: string) => boolean;
   data: DataLevel;
   providers?: ProviderRule;
   cloudModel?: CloudConsent;
@@ -414,6 +443,7 @@ export class ChatService {
       branch: l.sandbox.branch,
       model: l.model?.id ?? null,
       mode: l.mode,
+      ...(l.auto ? { auto: true as const } : {}),
       status: l.status,
       updated: l.updated ?? l.created,
       created: l.created,
@@ -427,7 +457,7 @@ export class ChatService {
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? `${s.provider}/${s.model}` : null, mode: s.mode, status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -441,6 +471,8 @@ export class ChatService {
     const l = this.blank(id, sandbox, saved.title, saved.created);
     l.updated = saved.updated;
     l.mode = saved.branch === "" ? "plan" : saved.mode;
+    if (saved.auto === true && l.mode === "build") l.auto = true;
+    l.accountSession = saved.accountSession;
     l.history = saved.history;
     l.earlier = Array.isArray(saved.earlier) ? saved.earlier : [];
     l.ownerTurns = savedOwnerTurns(saved.ownerTurns);
@@ -458,8 +490,14 @@ export class ChatService {
     l.unattended = savedUnattended(saved);
     l.onSharedFolder = saved.onSharedFolder;
     l.tokenTouched = saved.tokenTouched === true;
+    // After a restart the accounts may not have been looked at yet.
+    if (saved.provider === ACCOUNT_PROVIDER) await this.deps.accounts?.check().catch(() => undefined);
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
+    // Another call may have opened it during the wait.
+    const already = this.live.get(id);
+    if (already) return already;
     this.live.set(id, l);
+    if (saved.provider === ACCOUNT_PROVIDER && !l.model) this.emit(l, { type: "notice", text: `${saved.model} is not signed in any more, so another model will answer. Sign in again under Settings, Accounts.` });
     return l;
   }
 
@@ -477,7 +515,7 @@ export class ChatService {
     const barred = this.guard.barred(job);
     const online = this.deps.registry.list().filter((m) => m.online);
     const allowed = online.filter((m) => !barred.includes(m.id));
-    const found = given ? (online.find((m) => m.id === given) ?? (online.filter((m) => m.name === given).length === 1 ? online.find((m) => m.name === given) : undefined)) : this.deps.registry.pick("worker", "code", barred) ?? allowed[0];
+    const found = given ? (online.find((m) => m.id === given) ?? (online.filter((m) => m.name === given).length === 1 ? online.find((m) => m.name === given) : undefined)) : this.deps.registry.pick("worker", "code", barred) ?? allowed.find((m) => m.provider !== ACCOUNT_PROVIDER);
     if (!found) throw new ChatStateError(given ? `No online model called "${given}".` : online.length ? this.guard.explain(job, "worker") : "No model is online. Connect one first.", given ? "invalid" : "unavailable");
     const refused = this.guard.refusal(found, job);
     if (refused) throw new ChatStateError(`${found.id} cannot be used in this chat: ${refused.reason}.`, given ? "invalid" : "unavailable");
@@ -488,7 +526,7 @@ export class ChatService {
     const isProjectGone = job.project !== undefined && !this.deps.projects?.get(job.project);
     const { registry } = this.deps;
     const barred = this.guard.barred(job);
-    if (unattended || isProjectGone || registry.list().some((m) => m.online && !barred.includes(m.id))) return undefined;
+    if (unattended || isProjectGone || registry.list().some((m) => m.online && m.provider !== ACCOUNT_PROVIDER && !barred.includes(m.id))) return undefined;
     return cloudOffer(this.guard, registry, job, (excluded) => registry.pick("worker", "code", excluded));
   }
 
@@ -598,7 +636,8 @@ export class ChatService {
     if (text.length > MAX_TEXT) throw new ChatStateError("That message is too long.", "invalid");
     if (l.notes.length >= MAX_NOTES) throw new ChatStateError("The agent has not read your last messages yet. Wait a moment, or stop it.", "conflict");
     const { text: expanded, attached } = expandMentions(text, this.rootOf(l), this.hide);
-    l.notes.push({ expanded, text });
+    if (l.steer?.(expanded)) l.history.push({ role: "user", content: expanded });
+    else l.notes.push({ expanded, text });
     this.emit(l, { type: "user", text, attached });
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
   }
@@ -629,7 +668,9 @@ export class ChatService {
     if (l.model && model !== l.model) this.emit(l, { type: "model", model: model.id });
     l.model = model;
     const provider: ProviderConfig | undefined = this.deps.registry.provider(model.provider);
-    if (!provider) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
+    const isAccount = model.provider === ACCOUNT_PROVIDER;
+    if (!provider && !isAccount) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
+    if (isAccount && (this.causedByToken(l, by) || l.unattended || !this.deps.accounts)) throw new ChatStateError("Only the owner can use their own accounts, in a chat nobody else has written in. Choose another model.", "invalid");
     if (by !== OWNER_NAME) this.markTokenTouched(l);
     l.turnBy = by;
     l.turnToken = byToken;
@@ -648,7 +689,7 @@ export class ChatService {
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
     // Saved before any work: if the core dies now, the message and the working copy are still there. The end of the turn saves over this.
     this.persist(l, [...l.history, { role: "user", content: expanded }, { role: "assistant", content: CUT_OFF }]);
-    void this.askBeforeCloud(l, model, job, (agreed) => this.runTurn(l, provider, model, expanded, text, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
+    void this.askBeforeCloud(l, model, job, (agreed) => !provider ? this.accountTurn(l, model, expanded, text, agreed) : this.runTurn(l, provider, model, expanded, text, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
   }
 
   /** Reading looks at the real folder, so uncommitted files are seen, until there is work in the copy. */
@@ -675,6 +716,82 @@ export class ChatService {
     });
   }
 
+  private stopListening(l: Live): void {
+    delete l.steer;
+    this.keepUnreadNotes(l);
+  }
+
+  /** Another model's turn may have summarised what an account's session has seen: then its place is lost, and it starts again. */
+  private replaceHistory(l: Live, history: AgentMessage[]): void {
+    const at = (l.accountSession?.seen ?? 0) - 1;
+    if (at >= 0 && l.history[at]?.content !== history[at]?.content) delete l.accountSession;
+    l.history = history;
+  }
+
+  /** A turn by the owner's own Claude or ChatGPT account. Its program works in the same copy, so changes are shown and applied as always. */
+  private async accountTurn(l: Live, model: Model, expanded: string, label: string, job: Job): Promise<void> {
+    const signal = l.abort!.signal;
+    const [account] = model.name.split("/") as [string];
+    const root = this.rootOf(l);
+    const may = l.mode === "plan" ? "read" : l.auto ? "auto" : "edit";
+    const view = this.guard.viewFor(this.levelOf(l));
+    const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
+    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : " If you have a sandbox, a command that needs the network, such as git push, gh or ssh, has to run outside it: ask for that."}`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), projectNotes(account, root)].filter(Boolean).join("\n\n");
+    const session = l.accountSession?.account === account && l.accountSession.seen <= l.history.length ? l.accountSession : undefined;
+    const before = l.history.slice();
+    const user = { role: "user" as const, content: expanded };
+    // Whole words only, so a stored secret can't slip through in two halves.
+    let held = "";
+    const say = (more: string, isEnd = false) => {
+      held += more;
+      const upTo = isEnd ? held.length : held.search(/\s\S*$/) + 1;
+      if (upTo > 0) this.emit(l, { type: "text", delta: this.hide(held.slice(0, upTo)) });
+      held = held.slice(upTo);
+    };
+    l.history.push(user);
+    try {
+      this.guard.check(model, job);
+      const answer = this.hide(await this.deps.accounts!.run(model, {
+        system: this.hide(system),
+        prompt: accountPrompt(before, expanded),
+        ...(session ? { resume: { session: session.id, prompt: `${session.may === may ? "" : `(The owner changed what you may do. This counts from now on, whatever was said before: ${MAY[may]})\n\n`}${accountPrompt(before.slice(session.seen), expanded)}` } } : {}),
+        onSession: (id) => (l.accountSession = { account, id, seen: before.length, may }),
+        onSteer: (steer) => {
+          l.steer = steer;
+          for (const note of this.takeNotes(l)) if (steer(note)) l.history.push({ role: "user", content: note });
+        },
+        isCode: this.kindOf(l) === "code",
+        cwd: root,
+        may,
+        signal,
+        onText: (delta) => say(delta),
+        onStep: (s) => (say("", true), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
+        // Asked every time: these are whole shell lines, so "always" would allow more than was seen.
+        approve: (req) => this.askOwner(l, { ...req, tier: "publish" }),
+      }));
+      const isAllRead = !l.notes.length;
+      this.stopListening(l);
+      say("", true);
+      this.guard.record(model, job, undefined);
+      l.history.push({ role: "assistant", content: answer });
+      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label))) await this.announceChanges(l);
+      // After a failure, or with a message it never got, its place stays before this turn: hearing something twice does no harm.
+      if (l.accountSession && isAllRead) l.accountSession.seen = l.history.length;
+      this.emit(l, { type: "done", summary: answer, stopReason: "done" });
+    } catch (e) {
+      this.stopListening(l);
+      const message = signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e);
+      l.history.push({ role: "assistant", content: `(${message})` });
+      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label).catch(() => false))) await this.announceChanges(l).catch(() => undefined);
+      this.emit(l, { type: "error", message });
+    } finally {
+      for (const p of l.pending.values()) p.resolve("deny");
+      l.abort = null;
+      this.persist(l);
+      this.setStatus(l, "idle");
+    }
+  }
+
   private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string, job: Job, creator?: ScheduleCreator): Promise<void> {
     const signal = l.abort!.signal;
     const profile = profileFor(model.name);
@@ -683,8 +800,10 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const byToken = this.causedByToken(l, job.by);
+    const auto = l.auto === true && l.mode === "build" && !byToken && !l.unattended;
     const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
     const turn = this.guard.turnFn(this.deps.turn, () => this.jobOf(l, job.by));
+    const reviewer: Reviewer | undefined = auto ? { provider, model: model.name, turn, said: () => l.ownerTurns.map((t) => t.text), signal } : undefined;
     const onStep = (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) });
     const explore = exploreTool({ provider, model: model.name, turn, contextTokens: profile.contextTokens, temperature: profile.temperature, onStep });
     // Pages read here become a report's sources; the fetch tool itself is unchanged.
@@ -718,16 +837,17 @@ export class ChatService {
         turn,
         task: expanded,
         root: this.rootOf(l),
-        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name, kind)}${previewing.length && (kind === "code" || l.mode === "build") ? PREVIEW_NOTE : ""}`,
+        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name, kind)}${previewing.length && (kind === "code" || l.mode === "build") ? PREVIEW_NOTE : ""}${auto ? AUTO_NOTE : ""}`,
         ...(known ? { notes: { text: known, level } } : {}),
         history: l.history,
         tools,
         signal,
-        maxTurns: 40,
+        maxTurns: auto ? AUTO_TURNS : 40,
+        ...(auto ? { commandTimeoutMs: AUTO_COMMAND_MS } : {}),
         ...(leftovers ? { beforeDone: () => { const left = leftovers.ask(l.sandbox.path); return left === null ? null : this.hide(left); } } : {}),
         contextTokens: profile.contextTokens,
         temperature: profile.temperature,
-        approve: (req) => this.askOwner(l, req),
+        approve: (req) => this.askOwner(l, req, reviewer),
         ...(this.deps.secrets ? { hide: this.hide } : {}),
         jail: jailed,
         container,
@@ -771,7 +891,7 @@ export class ChatService {
       });
       l.takingNotes = false;
       // Together, so a turn that fails half way leaves neither a gap nor a double.
-      l.history = result.messages.slice(1);
+      this.replaceHistory(l, result.messages.slice(1));
       l.earlier = addEarlier(l.earlier, forgotten);
       if (l.mode === "build" && !readOnlyFolder(l.sandbox)) {
         const changed = await this.checkpoint(l, label);
@@ -855,8 +975,18 @@ export class ChatService {
     return runtime ? { runtime, settings, taskId: l.id, instance: this.deps.instance } : undefined;
   }
 
-  private async askOwner(l: Live, req: Parameters<Approver>[0]): Promise<boolean> {
+  private async askOwner(l: Live, req: Parameters<Approver>[0], reviewer?: Reviewer): Promise<boolean> {
     if (l.unattended) return l.approver ? l.approver({ ...req, ownerOnly: req.tier === "publish" || this.deps.projects?.ruleFor(l.project, "commands") === "owner" }).catch(() => false) : false;
+    if (reviewer && req.program) {
+      const { answer, why } = await decide(req.command, reviewer);
+      if (l.abort?.signal.aborted) return false;
+      if (answer === "run") return true;
+      if (answer === "refuse") {
+        this.emit(l, { type: "notice", text: `Auto didn't run \`${this.hide(req.command)}\`. ${why}`.trim() });
+        return false;
+      }
+      req = { ...req, reason: `Auto stopped to ask. ${why}` };
+    }
     const key = approvalKey(req.command);
     const everyTime = asksEveryTime(req.tier) || !rememberable(req.command);
     const tokenTurn = l.turnBy !== OWNER_NAME;
@@ -982,12 +1112,14 @@ export class ChatService {
 
   // ---- settings and history
 
-  async setMode(id: string, mode: Mode): Promise<void> {
+  async setMode(id: string, mode: Mode, auto = false): Promise<void> {
     const l = await this.open(id);
     this.idle(l);
     if (mode === "build") this.writable(l);
     l.mode = mode;
-    this.emit(l, { type: "mode", mode });
+    if (auto && mode === "build") l.auto = true;
+    else delete l.auto;
+    this.emit(l, { type: "mode", mode, ...(l.auto ? { auto: true as const } : {}) });
     this.persist(l);
   }
 
@@ -1003,6 +1135,7 @@ export class ChatService {
     const l = await this.open(id);
     this.idle(l);
     l.history = [];
+    delete l.accountSession;
     l.earlier = [];
     l.ownerTurns = [];
     this.store.remove(id);
@@ -1013,6 +1146,7 @@ export class ChatService {
     this.idle(l);
     const model = l.model;
     const provider = model ? this.deps.registry.provider(model.provider) : undefined;
+    if (model?.provider === ACCOUNT_PROVIDER) throw new ChatStateError("ChatGPT and Claude shorten a long chat by themselves when it is needed.", "invalid");
     if (!model || !provider) throw new ChatStateError("No model is selected.", "unavailable");
     const before = estimateTokens(l.history);
     const compacted = await compactMessages(
@@ -1022,7 +1156,7 @@ export class ChatService {
     ).catch(() => null);
     if (!compacted) return null;
     l.earlier = addEarlier(l.earlier, l.history.slice(0, l.history.length - (compacted.length - 2)));
-    l.history = compacted.slice(1);
+    this.replaceHistory(l, compacted.slice(1));
     const after = estimateTokens(l.history);
     this.emit(l, { type: "compact", before, after });
     this.persist(l);
@@ -1063,6 +1197,8 @@ export class ChatService {
       provider: l.model?.provider,
       model: l.model?.name,
       mode: l.mode,
+      ...(l.auto ? { auto: true as const } : {}),
+      ...(l.accountSession ? { accountSession: l.accountSession } : {}),
       history,
       ...(l.earlier.length ? { earlier: l.earlier } : {}),
       todos: l.todos,

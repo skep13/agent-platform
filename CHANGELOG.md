@@ -11,6 +11,15 @@ change between versions. Newest first.
 
 - **Chat and Code are apart.** A switch at the top of the list turns between everyday chats and work on a project. Code lists its sessions by
   project and has instructions made for programming. Older chats are on the side that fits where they worked.
+- **Read only, Allow or Auto.** In Code you choose how much Oriel may do. Allow asks you before commands that matter. Auto works alone for as
+  long as it takes: the model checks each command that reaches outside the copy against what you asked for, and some things that can't be
+  undone still wait for you.
+- **Your Claude and ChatGPT accounts.** **Settings**, **Accounts** shows whether you are signed in, and changes by itself when you are. Their models
+  are then in the model list, in Chat and Code, and answer live. You sign in with their own programs, and your plan's limits count. They remember the whole chat, follow
+  the project's `AGENTS.md` and `CLAUDE.md`, use the connectors you set up with them, and hear what you add while they work.
+- **Models in groups.** ChatGPT, Claude and Local each open into their models.
+- **Pull requests and other machines.** In Code, Oriel can push, open and merge pull requests, and use SSH, with the sign-ins and keys of the
+  account it runs as.
 - **Chat is lighter.** Its instructions are about half as long and no longer about programming, so an ordinary question gets an answer and not
   a plan. Commands for changes, such as `/diff` and `/apply`, show only where there is something to change.
 - **The same mistake in other files.** When Oriel changes a line in Code, it looks for the same line in the rest of the project and has to deal
@@ -23,7 +32,8 @@ change between versions. Newest first.
 - **Use it from your phone's browser**, with no app. **Settings**, **Phone** shows a code to scan. Then you see the same chats as on your
   computer, live, and can type, stop and answer. Each phone can be removed by itself. Your computer needs an address the phone can reach:
   the guide shows how with Tailscale.
-- **Shorter settings panels.** What is kept where is now one entry in the guide.
+- **Shorter settings panels.** What is kept where is now one entry in the guide. Annex is no longer in Settings: type `/annex` to link it.
+- **Closing the job browser on Windows** also ends Chrome's helpers, so its temporary folder can always be removed.
 - **Proof before you apply.** Oriel keeps which test or check passed together with the exact files it ran on, and shows it next to
   **Apply**. If the files changed since, if the check failed or never ran, if tests that were already there were changed, or if
   your own branch has moved on, it says so and asks first. An undo brings back the proof of the version it returns to. What was

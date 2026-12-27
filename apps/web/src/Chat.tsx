@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { Face, Mark, useLook } from "./look";
 import { LookPanel } from "./look-panel";
 import { ModelMenu } from "./model-menu";
+import { AccountsPanel } from "./accounts-panel";
+import { keptWay, ModeMenu, wayOf, type Way } from "./mode-menu";
 import { ModelsPanel } from "./models-panel";
 import { FolderPicker, PlaceMenu, recentFolders, rememberFolder } from "./place";
 import { UpdatesPanel } from "./updates-panel";
@@ -23,7 +25,7 @@ import { notify } from "./notify";
 import "./chat.css";
 
 type Panel = SettingsPanel | "settings" | "files" | "folder" | "changes" | "preview" | null;
-const TITLES = { settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
+const TITLES = { settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", accounts: "Accounts", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
 const LIST_MS = 15_000;
 const AWAY_MS = 10_000;
 const pairingFailed = () => sessionStorage.getItem("pairing") === "failed";
@@ -107,6 +109,7 @@ export function Chat() {
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
+  const [newWay, setNewWay] = useState<Way>(keptWay);
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState(false);
   const [palette, setPalette] = useState<string | null>(null);
@@ -300,7 +303,7 @@ export function Chat() {
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
       } else if (e.type === "status") patchOpen({ status: e.status });
-      else if (e.type === "mode") patchOpen({ mode: e.mode });
+      else if (e.type === "mode") patchOpen({ mode: e.mode, auto: e.auto === true });
       else if (e.type === "model") patchOpen({ model: e.model });
     });
   };
@@ -315,8 +318,18 @@ export function Chat() {
 
   const start = async (repo?: string) => {
     const made = await call<Summary>("/api/chats", { ...(repo ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
+    let refused = "";
+    if (made.branch && newWay !== "build")
+      await call(`/api/chats/${made.id}/mode`, { mode: newWay }).catch((e) => {
+        // Only the owner may use Auto. Allow asks more, so it is safe to go on with. Read only is never skipped.
+        if (newWay !== "auto") throw e;
+        localStorage.setItem("way", "build");
+        setNewWay("build");
+        refused = `This session is in Allow: ${e instanceof Error ? e.message : String(e)}`;
+      });
     await refresh();
     await show(made.id);
+    if (refused) setNotice(refused);
     input.current?.focus();
     return made.id;
   };
@@ -371,6 +384,12 @@ export function Chat() {
     }
   };
 
+  const setWay = (way: Way) => {
+    localStorage.setItem("way", way);
+    setNewWay(way);
+    if (open) void act("mode", { mode: way });
+  };
+
   const setModel = (id: string) => (open ? act("model", { model: id }) : setNewModel(id));
 
   const remove = async (c: Summary) => {
@@ -383,8 +402,10 @@ export function Chat() {
   const all: Command[] = [
     { name: "new", hint: "Start a new chat", run: blank },
     { name: "code", hint: "New session on the project", run: () => start(chosen || undefined).then(() => undefined, fail) },
-    { name: "plan", changes: true, hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
-    { name: "build", changes: true, hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
+    { name: "plan", changes: true, hint: "Read only: no edits or commands", run: () => setWay("plan") },
+    { name: "allow", changes: true, hint: "You approve each step that matters", run: () => setWay("build") },
+    { name: "build", changes: true, hint: "The same as /allow", run: () => setWay("build") },
+    { name: "auto", changes: true, hint: "Works alone for as long as it needs", run: () => setWay("auto") },
     { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
     { name: "folder", hint: "Open a folder to work in", run: browse },
     { name: "files", hint: "Show shared files", run: () => setPanel("files") },
@@ -409,6 +430,7 @@ export function Chat() {
     { name: "annex", hint: "The shared network of models", run: () => void (location.hash = "annex") },
     { name: "phone", hint: "Approvals and tasks, laid out for a phone", run: () => void (location.hash = "phone") },
     { name: "pair", hint: "Use it from your phone", run: () => setPanel("phone") },
+    { name: "accounts", hint: "Claude, ChatGPT and GitHub", run: () => setPanel("accounts") },
     { name: "profile", hint: "Your name, and how it should answer", run: () => setPanel("you") },
     { name: "look", hint: "Its name, picture and logo", run: () => setPanel("look") },
     { name: "update", hint: "Your version, and updating by itself", run: () => setPanel("updates") },
@@ -751,11 +773,7 @@ export function Chat() {
                 </label>
                 {side === "code" && <PlaceMenu place={at} repos={repos} folders={folders} canOpen={canOpen} disabled={busy || needsSetup} pick={workIn} browse={browse} />}
                 <ModelMenu models={online} current={current} pct={open?.contextPct} automatic={!open} disabled={busy} pick={(id) => void setModel(id)} manage={() => setPanel("models")} />
-                {open && open.branch !== "" && (
-                  <button className={`chip ${open.mode === "plan" ? "" : "warm"}`} disabled={busy} onClick={() => act("mode", { mode: open.mode === "plan" ? "build" : "plan" })}>
-                    {open.mode === "plan" ? "Read only" : "Can edit"}
-                  </button>
-                )}
+                {(open ? open.branch !== "" : side === "code" && !needsProject) && <ModeMenu way={open ? wayOf(open) : newWay} disabled={busy} pick={setWay} />}
                 <span className="spacer" />
                 {busy && text.trim() && (
                   <button className="send" onClick={() => void send()} aria-label="Send while it works">↑</button>
@@ -837,7 +855,8 @@ export function Chat() {
             ) : (
               <p className="dim">No changes in this chat. Your project is only touched when you apply.</p>
             ))}
-          {panel === "models" && <ModelsPanel models={online} current={current} busy={busy} pick={(id) => void setModel(id)} changed={() => void refresh().catch(fail)} fail={fail} />}
+          {panel === "accounts" && <AccountsPanel here={canOpen} changed={() => void refresh().catch(fail)} fail={fail} />}
+          {panel === "models" && <ModelsPanel models={online} current={current} busy={busy} pick={(id) => void setModel(id)} accounts={() => setPanel("accounts")} changed={() => void refresh().catch(fail)} fail={fail} />}
         </aside>
       )}
 

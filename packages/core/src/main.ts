@@ -1,3 +1,4 @@
+import { accountRoutes, Accounts, widePath } from "./accounts.js";
 import { isWorkGoingOn } from "./at-work.js";
 import { PairingCodes } from "./pairing.js";
 import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
@@ -83,6 +84,8 @@ function stopWhenTheAppClosesOurStdin(): void {
   process.stdin.resume();
 }
 if (startedByApp) stopWhenTheAppClosesOurStdin();
+// The Dock starts apps with a short PATH, without gh, claude or a Homebrew git.
+if (startedByApp) process.env.PATH = widePath();
 
 class StartError extends Error {}
 async function endFailedStart(error: unknown): Promise<void> {
@@ -151,7 +154,8 @@ const { port } = await takePortOrExit();
 
 const providerBook = new ProviderBook();
 addConnected(config.providers, providerBook);
-const registry = new Registry(config);
+const accounts = new Accounts();
+const registry = new Registry(config, undefined, () => accounts.models());
 endWorkers = async () => {
   if (!(await registry.subscriptions.endAll(WORKERS_END_LIMIT_MS))) console.error(`Subscription workers did not end within ${WORKERS_END_LIMIT_MS / 1000} s; a process or container of theirs may still run`);
 };
@@ -244,6 +248,7 @@ const chats = agent
         return look.name;
       },
       turn: thinking.watch(chatTurn),
+      accounts,
       home: annexHome,
       sandboxDir: agent.sandboxDir,
       repos: () => tasks.repos(),
@@ -364,7 +369,7 @@ const app = createApp(config, registry, tasks, auth, chats, assistant && { ...as
   look,
   thinking,
   ...(webhook ? { webhook } : {}),
-  mounts: [guideRoutes(), updateRoutes(updates), providerRoutes({ providers: config.providers, registry, book: providerBook }), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), accountRoutes(accounts), updateRoutes(updates), providerRoutes({ providers: config.providers, registry, book: providerBook }), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: async () => [...cloudDoctorChecks(config.providers, registry.providers()), ...(await opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }))],
 });
 openApp!(app);

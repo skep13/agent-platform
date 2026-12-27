@@ -1,7 +1,7 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join, win32 } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { BROWSER_VIEW, BrowserError, NOTE_PASSWORD_FIELDS } from "./browser.js";
 import { helperFolders, HELPER_LANGUAGE } from "./helpers.js";
@@ -587,6 +587,8 @@ export class JobBrowser {
   }
 
   private tell(news: JobBrowserNews): void {
+    // A page being read when it closed would come after the news that it closed.
+    if (news.phase === "page" && this.ended !== undefined) return;
     const said = JSON.stringify(news);
     if (said === this.lastNews) return;
     this.lastNews = said;
@@ -711,9 +713,11 @@ export class JobBrowser {
     const { proc } = this;
     const behindShield = this.shielded && proc?.pid !== undefined ? processesBelow(proc.pid) : [];
     if (proc && proc.pid !== undefined) {
+      // Before its pipes close: Chrome ends by itself then, and Windows can no longer find the helpers it started.
+      if (process.platform === "win32") await killWindowsTree(proc);
       this.toChrome?.destroy();
       (proc.stdio[DEVTOOLS_OUT] as Readable).destroy();
-      killTree(proc);
+      if (process.platform !== "win32") signalGroup(proc, "SIGKILL");
     }
     this.over.abort();
     if (proc && proc.pid !== undefined) {
@@ -927,9 +931,15 @@ const processesBelow = (pid: number): number[] => (process.platform === "linux" 
 
 const isThere = (pid: number): boolean => existsSync(`/proc/${pid}`);
 
-function killTree(proc: ChildProcess): void {
-  if (process.platform === "win32") proc.kill();
-  else signalGroup(proc, "SIGKILL");
+/** Chrome's helpers hold files of its profile open, so ending only Chrome leaves a folder that can't be removed. */
+function killWindowsTree(proc: ChildProcess): Promise<void> {
+  const taskkill = win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe");
+  return new Promise((resolve) => {
+    execFile(taskkill, ["/pid", String(proc.pid), "/T", "/F"], { windowsHide: true, timeout: EXIT_WAIT_MS }, () => {
+      proc.kill();
+      resolve();
+    });
+  });
 }
 
 function isTreeAlive(proc: ChildProcess): boolean {

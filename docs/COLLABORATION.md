@@ -38,6 +38,16 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-27 · Claude · Auto, accounts, pull requests and SSH
+
+- `Mode` is still `plan` or `build`; Auto is `build` with `auto: true`. `askOwner` asks `decide` in `auto.ts` first, only for `run_command`
+  (`program: true`) and only on the owner's own turns. **A new command that can't be undone belongs in `ALWAYS_ASK`, with a test.**
+- `accounts.ts` runs `claude` (stream-json) and `codex app-server` for a chat (`accountTurn`), with their questions sent to the owner. The app
+  server is marked experimental by OpenAI, so look there first if ChatGPT stops answering. It never reads their sign-ins. These models have no roles, so the router and
+  jobs don't pick them. The older `subscription/` workers for jobs are unchanged.
+- Commands the owner allowed get `SSH_AUTH_SOCK`. Tried on a Mac only: both accounts in each mode, `ssh`, `gh` and a dry-run push. Not
+  tried on Windows or Linux.
+
 ### 2026-12-27 · Claude · Chat and Code
 
 - Where a chat works decides its side: the shared folder is Chat, anything else is Code. Nothing new is saved. Web app: `apps/web/src/sides.ts`.

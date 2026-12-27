@@ -204,6 +204,20 @@ Open **Settings**, then **Models**.
 
 Oriel checks that it works before it keeps it, and says what is wrong if it doesn't. This is separate from Annex, where you connect a model for other members to share.
 
+### Can I use my Claude or ChatGPT account?
+Also: sign in login subscription plan plus pro free connected accounts codex github
+
+Yes. Open **Settings**, then **Accounts**. It shows whether Claude, ChatGPT and GitHub are signed in on the computer Oriel runs on, and changes by itself when you sign in. Then their models are in the model list, for Chat and Code. The list has a group each for ChatGPT, Claude and your own servers; choose one to open it.
+
+- You sign in with each company's own program, which has to be installed: Claude Code, Codex (it comes with the ChatGPT app on a Mac) or GitHub's `gh`. Oriel never reads or copies the sign-in.
+- What you ask goes to that company and counts toward your plan's limits. Which models you get, and whether a free plan is enough, is up to them.
+- Oriel never picks these models by itself. You choose one for a chat.
+- They answer live and use their own tools, not Oriel's. In **Allow** you are asked before a command that needs your yes. In **Auto** their own safety check decides. ChatGPT works in a sandbox without a network, and has to ask before it can push or reach another machine.
+- A chat goes on in one session of their program, so they remember all of it, also after a restart. You can add a message while they work. That session is kept by their program too, and stays there when you delete the chat in Oriel.
+- They follow the project's `AGENTS.md` and `CLAUDE.md`. The connectors you set up in their own apps work here as well.
+- In Code, ChatGPT thinks at least at its "high" level, because its light models otherwise say something is fixed when it isn't. That takes longer and uses more of your plan. Chat keeps the level you chose in ChatGPT.
+- Oriel uses OpenAI's sign-in, not the ChatGPT website, so chats from the website don't show up here.
+
 ### Oriel says no model is online
 Also: offline model missing provider config ollama error cannot find
 
@@ -258,6 +272,24 @@ In Code, Oriel gets instructions made for programming. When it changes a line, i
 
 Memory, skills and settings are the same on both sides. Your older chats are on the side that fits where they worked.
 
+### Can Oriel work by itself for a long time?
+Also: auto mode allow permission modes alone away hours unattended read only watch
+
+Yes. In **Code**, the button beside the model says how much Oriel may do:
+
+- **Read only** looks and plans. Nothing changes.
+- **Allow** edits its copy, and asks you before commands that matter. Use it to follow the work closely.
+- **Auto** carries on alone until the work is done. Before a command that reaches outside its copy, the model checks it against what you asked for. It runs, or it is refused and you see why.
+
+Even in Auto it waits for your yes before some things that can't be undone, such as a forced push, deleting a repository, restarting a machine or using `sudo`. The check is made by a model and can be wrong, so in Auto Oriel may use whatever your account on that computer can reach. Your own files still change only when you apply the work.
+
+### Can Oriel open pull requests and use SSH?
+Also: github push merge pr branch server remote machine lab homelab keys
+
+Yes, in **Code**. Ask it to push, open a pull request or merge one, or to look at another machine. It uses `git`, GitHub's `gh` and `ssh` on the computer it runs on, with the sign-ins and keys of the account it runs as. Sign in to GitHub once with `gh auth login`; **Settings**, **Accounts** shows whether that worked. For SSH, a machine that you can reach from a terminal without typing a password works.
+
+In **Allow** you approve each of these commands. If Oriel runs as a separate user on your computer, that user needs its own sign-ins and keys.
+
 ### How do I let Oriel work on my files?
 Also: folder workspace code repository git edit project changes apply diff undo
 
@@ -295,9 +327,9 @@ Also: commands slash shortcuts plan mode model stop help
 
 Type `/` to see every command. The ones you'll use most:
 
-- `/plan` makes the chat read only, and `/build` allows edits again.
+- `/plan` makes the chat read only, `/allow` lets it edit and asks you about commands, and `/auto` lets it work alone.
 - `/model` changes the model.
-- `/diff`, `/apply`, `/undo` and `/discard` deal with changes. These, `/plan` and `/build` show in Code, not in a chat that can only read.
+- `/diff`, `/apply`, `/undo` and `/discard` deal with changes. These, `/plan`, `/allow` and `/auto` show in Code, not in a chat that can only read.
 - `/memory`, `/skills` and `/schedule` open those panels.
 - `/learn` offers to keep what you just did as a skill.
 - `/job` hands the work to a job that carries on without you.
@@ -332,7 +364,7 @@ For more care, turn on **Second look at code** in **Settings**. Before Oriel say
 ### Why does Oriel keep asking me?
 Also: approval permission allow deny always confirm safe security
 
-It asks before it runs a command it hasn't been allowed to run, and before anything leaves your computer. **Allow once** is for this time only. **Always allow** remembers that command. Anything sent to Annex is asked about every time.
+It asks before it runs a command it hasn't been allowed to run, and before anything leaves your computer. **Allow once** is for this time only. **Always allow** remembers that command. Anything sent to Annex is asked about every time. To be asked less in Code, turn to **Auto**.
 
 ### How do I use Oriel from my phone?
 Also: mobile remote away session browser qr code pair scan tailscale continue carry on type phone
@@ -358,7 +390,7 @@ Open **Settings** and choose **Telegram** or **Discord**, then follow the steps 
 Also: connect key token annex tab together both ar_
 
 1. In Annex, open **My models** and choose **Get a key for Oriel**.
-2. In Oriel, open **Settings**, then **Annex**, and paste the key.
+2. In Oriel, type `/annex` in the message box, choose it, and paste the key.
 
 Your chats can then use Annex's sandbox, desktop and tools. Oriel shows you what it will send and asks every time. Linking doesn't put your model on Annex: the connector does that.
 
