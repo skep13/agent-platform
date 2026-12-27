@@ -98,6 +98,12 @@ const MAY = {
   auto: AUTO_NOTE.trim(),
 };
 
+/** Inside Codex's sandbox every address looks unreachable, and models have reported that as the answer. */
+const NEEDS_NETWORK: Record<string, string> = {
+  chatgpt: ' Your sandbox has no network, not even the local one. Run a command that needs it (curl, ssh, git push, gh) with sandbox_permissions "require_escalated" and a short justification from the first try. "Couldn\'t connect" inside the sandbox says nothing about the machine.',
+  claude: " If you have a sandbox, a command that needs the network, such as git push, gh or ssh, has to run outside it: ask for that.",
+};
+
 /** Claude reads a project's instructions by itself only in folders it was told to trust, and Codex reads only AGENTS.md. */
 function projectNotes(account: string, root: string): string {
   if (account === "chatgpt" && existsSync(join(root, "AGENTS.md"))) return "";
@@ -776,7 +782,7 @@ export class ChatService {
     const own = [...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
     const toolNames = own.map((t) => t.spec.name).join(" ");
     const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files, and help with anything they ask: their files, their machines, their home, the web." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
-    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : " If you have a sandbox, a command that needs the network, such as git push, gh or ssh, has to run outside it: ask for that."}`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), knowledgePrompt(this.deps.home, view, project, !locked), projectNotes(account, root)].filter(Boolean).join("\n\n");
+    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : NEEDS_NETWORK[account] ?? ""} Before you say you can't do or reach something, look for a skill that fits and load it with use_skill: skills say how the owner's own machines and services are reached.`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), knowledgePrompt(this.deps.home, view, project, !locked), projectNotes(account, root)].filter(Boolean).join("\n\n");
     const session = l.accountSession?.account === account && l.accountSession.tools === toolNames && l.accountSession.seen <= l.history.length ? l.accountSession : undefined;
     const before = l.history.slice();
     const user = { role: "user" as const, content: expanded };

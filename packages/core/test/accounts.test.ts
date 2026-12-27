@@ -164,10 +164,35 @@ describe("a turn by an account", () => {
     }`);
     await accounts.check();
     const run = (more: object) => accounts.run(accounts.models()[0]!, { prompt: "all of it", cwd: temp("cwd"), may: "edit", signal: new AbortController().signal, onText: () => undefined, ...more });
-    expect(await run({})).toBe("new:own:all of it");
+    expect(await run({})).toBe("new:medium:all of it");
     expect(await run({ isCode: true, resume: { session: "th", prompt: "only new" } })).toBe("th:high:only new");
-    expect(await run({ resume: { session: "gone", prompt: "only new" } })).toBe("new:own:all of it");
-    expect(await run({ prompt: "wait", onSteer: (steer: (text: string) => boolean) => steer("late") })).toBe("new:own:wait new:own:late");
+    expect(await run({ resume: { session: "gone", prompt: "only new" } })).toBe("new:medium:all of it");
+    expect(await run({ prompt: "wait", onSteer: (steer: (text: string) => boolean) => steer("late") })).toBe("new:medium:wait new:own:late");
+  });
+
+  it.skipIf(process.platform === "win32")("chatgpt is told once that its sandbox cut a command off, not when the owner let it out or it only reads", async () => {
+    const accounts = speaks("chatgpt", `(m, out, heard) => {
+      if (m.method === "initialize") out({ id: m.id, result: {} });
+      if (m.method === "thread/start") out({ id: m.id, result: { thread: { id: "th" } } });
+      const failed = (id, command, exitCode) => out({ method: "item/completed", params: { item: { id, type: "commandExecution", command, status: "failed", exitCode, aggregatedOutput: "" } } });
+      if (m.method === "turn/start") {
+        out({ id: m.id, result: { turn: { id: "t" } } });
+        if (m.params.input[0].text === "outside") return out({ id: 50, method: "item/commandExecution/requestApproval", params: { itemId: "a", command: "curl x" } });
+        failed("a", "false", 1);
+        failed("b", "curl -s http://lamp", 7);
+        failed("c", "curl -s http://lamp", 7);
+      }
+      if (m.id === 50) failed("a", "curl x", 7);
+      if (m.method === "turn/start" || m.id === 50) setTimeout(() => {
+        out({ method: "item/completed", params: { item: { type: "agentMessage", text: String(heard.filter((h) => h.method === "turn/steer").length) } } });
+        out({ method: "turn/completed", params: { turn: { status: "completed" } } });
+      }, 100);
+    }`);
+    await accounts.check();
+    const hints = (prompt: string, may: "read" | "edit") => accounts.run(accounts.models()[0]!, { prompt, cwd: temp("cwd"), may, signal: new AbortController().signal, onText: () => undefined, approve: async () => true });
+    expect(await hints("inside", "edit")).toBe("1");
+    expect(await hints("outside", "edit")).toBe("0");
+    expect(await hints("inside", "read")).toBe("0");
   });
 
   const CLAUDE_TOOLS = `(m, out) => {

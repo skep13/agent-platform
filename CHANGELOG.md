@@ -7,6 +7,11 @@ change between versions. Newest first.
 
 ### Oriel
 
+- **Chat can act.** A chat no longer only reads. It can change your shared files, run commands and reach your other machines, with the same
+  **Read only**, **Allow** and **Auto** as Code. New chats start in **Allow**, which asks you first. The shared folder is copied before a chat may
+  first change it.
+- **ChatGPT keeps going when its sandbox is in the way.** A command that got no connection only because of the sandbox is asked for again outside
+  it. ChatGPT also thinks at least at "medium" in Chat.
 - **No Annex in the app.** The page, the switch and the `/annex` command are gone from Oriel, and Help is about Oriel only. Linking the two is now
   a terminal command: `annex network link`. `annex network` lists fixes made in Annex for your computer and starts them.
 - **Claude and ChatGPT know what Oriel knows.** A chat with either account now has your notes and skills, can remember and forget, search earlier

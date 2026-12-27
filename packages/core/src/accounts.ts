@@ -389,6 +389,14 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
   };
 }
 
+/** Codex doesn't tell its model that the sandbox is why a command got no connection, and `curl -s` says nothing at all. */
+const SANDBOX_HINT = 'Note from Oriel, not the owner: that command probably failed because your sandbox has no network. Run it again with sandbox_permissions "require_escalated" and a short justification. Only a failure outside the sandbox says anything about the machine.';
+const looksCutOff = (item: Said): boolean => {
+  if ((item.exitCode ?? 0) === 0) return false;
+  const usesNetwork = /\b(curl|wget|ssh|scp|sftp|rsync|git|gh|ping|nc|npm|pip3?)\b/.test(String(item.command));
+  return /could(n't| not) (resolve|connect)|failed to connect|network is unreachable|error connecting|ENOTFOUND|EPERM/i.test(String(item.aggregatedOutput ?? "")) || (usesNetwork && !item.aggregatedOutput);
+};
+
 /** Codex's app server, which its own apps use: text as it is written, and its questions about commands. */
 function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer: string) => void, failed: (why: string) => void): Talk {
   let answer = "";
@@ -396,6 +404,8 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
   let thread = "";
   let turnId = "";
   let effort: { effort?: string } = {};
+  let hinted = false;
+  const askedAbout = new Set<string>();
   let nextId = 10;
   const added = new Map<number, string>();
   const late: string[] = [];
@@ -403,11 +413,13 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
   const START = 1;
   const THREAD = 2;
   const TURN = 3;
+  const HINT = 4;
   return {
     start: () => send({ id: START, method: "initialize", params: { clientInfo: { name: "oriel", title: "Oriel", version: "0" }, capabilities: turn.tools?.length ? { experimentalApi: true } : null } }),
     hear: (m) => {
       const p: Said = m.params ?? {};
       if (m.method === undefined) {
+        if (m.id === HINT) return;
         const text = added.get(m.id);
         if (text !== undefined) {
           added.delete(m.id);
@@ -422,7 +434,10 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
         } else if (m.id === THREAD) {
           thread = String(m.result?.thread?.id);
           turn.onSession?.(thread);
-          if (turn.isCode && ["none", "minimal", "low", "medium"].includes(m.result?.reasoningEffort)) effort = { effort: "high" };
+          // At low effort it gives up on the first failed command.
+          const given = m.result?.reasoningEffort;
+          if (turn.isCode && ["none", "minimal", "low", "medium"].includes(given)) effort = { effort: "high" };
+          else if (["none", "minimal", "low"].includes(given)) effort = { effort: "medium" };
           send({ id: TURN, method: "turn/start", params: { threadId: thread, ...effort, input: input(turn.resume?.prompt ?? turn.prompt) } });
         } else if (m.id === TURN) {
           const isFirst = !turnId;
@@ -436,6 +451,7 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
         }
       } else if (m.id !== undefined) {
         if (m.method === "item/commandExecution/requestApproval" || m.method === "item/fileChange/requestApproval") {
+          askedAbout.add(String(p.itemId));
           const command = typeof p.command === "string" ? p.command : m.method.includes("fileChange") ? "Change files outside its copy" : "Use the network";
           void ask(turn, command, p.reason ? `ChatGPT: ${p.reason}` : "ChatGPT asks to run this outside its sandbox.").then((yes) => send({ id: m.id, result: { decision: yes ? "accept" : "decline" } }));
         } else if (m.method === "item/tool/call") {
@@ -451,6 +467,10 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
       } else if (m.method === "item/completed") {
         const item: Said = p.item ?? {};
         if (item.type === "agentMessage") answer = String(item.text);
+        if (item.type === "commandExecution" && turn.may !== "read" && !hinted && !askedAbout.has(String(item.id)) && looksCutOff(item)) {
+          hinted = true;
+          send({ id: HINT, method: "turn/steer", params: { threadId: thread, expectedTurnId: turnId, input: input(SANDBOX_HINT) } });
+        }
         if (item.type === "commandExecution") turn.onStep?.({ call: String(item.command), ok: item.status === "completed" && (item.exitCode ?? 0) === 0, output: String(item.aggregatedOutput ?? "") });
         if (item.type === "fileChange") turn.onStep?.({ call: `edit ${(item.changes ?? []).map((c: Said) => c.path).join(", ")}`, ok: item.status === "completed", output: "" });
       } else if (m.method === "turn/completed") {
