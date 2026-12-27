@@ -26,6 +26,7 @@ change between versions. Newest first.
   against what you asked for. The safety check now sees what was done before a command, and everyday work on the folder's own files skips it.
 - **Your command, as you wrote it.** If you name a command that should work, Auto has the model run exactly that after its last change, not a version of it from another folder.
 - **Your data stays yours.** When code and data disagree, Oriel fixes the code instead of rewriting the data to suit it.
+- **Files keep their ending.** A file written anew keeps the line break it ended with, and a table made without its headings is pointed out.
 - **Nothing left running by accident.** What a command leaves behind is stopped when it ends, and the model is told how to keep a program running.
 - **Long files show their start and end.** Local models no longer read a whole log to find one line, which took minutes.
 - **It uses all the memory your model has.** Oriel asks the model's server how much it holds instead of guessing from the name, so long work

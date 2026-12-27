@@ -10,6 +10,11 @@ const FIRST_LINES = 3;
 const LINE_CHARS = 160;
 const READ_BYTES = 1_000_000;
 
+const TABLE = /\.(csv|tsv)$/i;
+
+/** A heading has names in it, never a bare number. A model that asked for a heading believes it is there. */
+const startsWithData = (line: string): boolean => line.split(/[,;\t]/).some((cell) => /^\s*"?-?\d+([.,]\d+)?"?\s*$/.test(cell));
+
 type Seen = Map<string, string>;
 
 function look(root: string): Seen {
@@ -35,7 +40,8 @@ function start(root: string, path: string): string {
   if (!text) return "empty";
   const lines = text.replace(/\n$/, "").split("\n");
   const first = lines.slice(0, FIRST_LINES).map((l) => `    ${l.length > LINE_CHARS ? `${l.slice(0, LINE_CHARS)}…` : l}`).join("\n");
-  return `${lines.length} ${lines.length === 1 ? "line" : "lines"}${lines.length > FIRST_LINES ? ", beginning" : ""}:\n${first}`;
+  const heading = TABLE.test(path) && startsWithData(lines[0]!) ? ", the first one is data and not a heading" : "";
+  return `${lines.length} ${lines.length === 1 ? "line" : "lines"}${heading}${lines.length > FIRST_LINES ? ", beginning" : ""}:\n${first}`;
 }
 
 const names = (paths: string[]): string => `${paths.slice(0, NAMED_FILES).join(", ")}${paths.length > NAMED_FILES ? ` and ${paths.length - NAMED_FILES} more` : ""}`;

@@ -294,10 +294,12 @@ const writeFile: Tool = {
   },
   async run(args, ctx) {
     const file = resolveInside(ctx.root, str(args, "path"));
-    const content = str(args, "content");
+    let content = str(args, "content");
     if (content.length > WRITE_CHARS) return fail(`That file is longer than ${WRITE_CHARS} characters.`);
     if (existsSync(file) && statSync(file).isDirectory()) return fail("That is a folder.");
     mkdirSync(dirname(file), { recursive: true });
+    // Models leave out the line break at the end, which the file had for a reason: programs count and join lines by it.
+    if (content && !content.endsWith("\n") && existsSync(file)) content += /\r?\n$/.exec(readFileSync(file, "utf8"))?.[0] ?? "";
     writeFileSync(file, content);
     return ok(`Wrote ${shown(ctx.root, file)} (${content.length} characters).`);
   },

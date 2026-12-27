@@ -17,11 +17,13 @@ describe("what a turn did to a folder", () => {
     writeFileSync(join(root, "edit.txt"), "1\n2\n3\n4 not shown\n");
     writeFileSync(join(root, "p.bin"), Buffer.from([0, 1, 2]));
     writeFileSync(join(root, "none.txt"), "");
+    writeFileSync(join(root, "good.csv"), "sku,2026 total\nA1,5\n");
     rmSync(join(root, "move.txt"));
     const said = made.ask()!;
-    expect(said).toContain("- out/changed.csv (new): 2 lines:\n    A1,5,8\n    B2,0,4");
+    expect(said).toContain("- out/changed.csv (new): 2 lines, the first one is data and not a heading:\n    A1,5,8\n    B2,0,4");
     expect(said).toContain("- edit.txt (changed): 4 lines, beginning:\n    1\n    2\n    3");
     expect(said).toContain("p.bin (new): 3 bytes, not text");
+    expect(said).toContain("- good.csv (new): 2 lines:\n");
     expect(said).toContain("none.txt (new): empty");
     expect(said).toContain("no longer there: move.txt");
     expect(said).not.toMatch(/not shown|old\.txt/);
