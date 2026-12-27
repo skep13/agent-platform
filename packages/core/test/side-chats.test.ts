@@ -80,9 +80,9 @@ describe("a chat that starts another", () => {
   });
 
   it("hears of it while it still works, in the same turn", async () => {
-    let sideIsDone = () => undefined as void;
-    const over = new Promise<void>((r) => (sideIsDone = r));
-    const w = await world([start("one"), async () => (await over, await new Promise((r) => setTimeout(r, 300)), call("read_file", { path: "a.md" })), say("Heard.")], () => (sideIsDone(), say("Side answer.")));
+    // Waits until the side chat has really ended, however slow the machine is.
+    const ended = () => vi.waitFor(async () => expect((await w.sides()).map((s) => s.status)).toEqual(["idle"]), 15_000).then(() => new Promise((r) => setTimeout(r, 100)));
+    const w: Awaited<ReturnType<typeof world>> = await world([start("one"), async () => (await ended(), call("read_file", { path: "a.md" })), say("Heard.")], () => say("Side answer."));
     await w.chats.ask(w.id, "Go");
     expect(w.seen.at(-1)!.map((m) => String(m.content)).join("\n")).toContain("| Side answer.");
     expect(w.events.filter((e) => e.type === "done")).toHaveLength(1);

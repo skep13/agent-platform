@@ -289,7 +289,7 @@ const readFile: Tool = {
 const writeFile: Tool = {
   spec: {
     name: "write_file",
-    description: "Create a file, or replace a whole file, with the given content. For a small change to an existing file use edit_file.",
+    description: "Create a file, or replace a whole file, with the given content. A new file the owner names without a folder goes in the top folder, not beside the files it was made from. For a small change to an existing file use edit_file.",
     parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] },
   },
   async run(args, ctx) {
