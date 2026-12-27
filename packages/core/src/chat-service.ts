@@ -51,6 +51,7 @@ import { lastSaid, secondLookOn, takeSecondLook } from "./second-look.js";
 import type { CheckReport } from "./harness.js";
 import { Leftovers, type ChatKind } from "./coding.js";
 import { MadeFiles } from "./made-files.js";
+import { NamedCommands } from "./named-commands.js";
 import { applyMessage, noteChecks, proofOf, type CheckRecord, type Proof } from "./proof.js";
 import { UntrustedGitError } from "./git-hardening.js";
 import { clip, createRunCommand, DEFAULT_COMMAND_POLICY, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
@@ -870,6 +871,7 @@ export class ChatService {
     const turn = this.guard.turnFn(this.deps.turn, () => this.jobOf(l, job.by));
     const did: string[] = [];
     const made = auto && this.kindOf(l) === "chat" ? new MadeFiles(this.rootOf(l)) : undefined;
+    const named = auto ? new NamedCommands(label, this.rootOf(l)) : undefined;
     delete l.whyRefused;
     const reviewer: Reviewer | undefined = auto ? { provider, model: model.name, turn, said: () => l.ownerTurns.map((t) => t.text), did: () => did, signal } : undefined;
     const onStep = (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) });
@@ -908,7 +910,7 @@ export class ChatService {
         maxTurns: auto ? AUTO_TURNS : 40,
         ...(auto ? { commandTimeoutMs: AUTO_COMMAND_MS } : {}),
         beforeDone: (said) => {
-          const left = [auto && saysUnfinished(said) ? FINISH_IT : null, leftovers?.ask(l.sandbox.path), made?.ask(), background?.ask()].filter((x) => typeof x === "string").join("\n\n");
+          const left = [auto && saysUnfinished(said) ? FINISH_IT : null, leftovers?.ask(l.sandbox.path), made?.ask(), named?.ask(), background?.ask()].filter((x) => typeof x === "string").join("\n\n");
           return left ? this.hide(left) : null;
         },
         contextTokens: () => profileOf(provider, model.name).contextTokens,
@@ -921,6 +923,7 @@ export class ChatService {
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
         onStep: (s) => {
           if (DOES_SOMETHING.has(s.tool ?? "")) did.push(`${s.tool === "run_command" ? this.hide(String(s.args?.command ?? s.call)) : s.call} (${s.ok ? "worked" : "failed"})`);
+          named?.note(s);
           onStep(s);
         },
         takeNotes: () => {

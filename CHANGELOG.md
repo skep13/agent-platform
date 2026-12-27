@@ -24,6 +24,8 @@ change between versions. Newest first.
   When the model says part of the work isn't finished, Auto has it finish.
 - **A look before it says it's done.** In a chat on Auto, Oriel shows the model which files it made, changed or removed and how they begin, to hold
   against what you asked for. The safety check now sees what was done before a command, and everyday work on the folder's own files skips it.
+- **Your command, as you wrote it.** If you name a command that should work, Auto has the model run exactly that after its last change, not a version of it from another folder.
+- **Nothing left running by accident.** What a command leaves behind is stopped when it ends, and the model is told how to keep a program running.
 - **Long files show their start and end.** Local models no longer read a whole log to find one line, which took minutes.
 - **It uses all the memory your model has.** Oriel asks the model's server how much it holds instead of guessing from the name, so long work
   isn't summarised too early. A setting of your own in `profiles.json` still comes first.
