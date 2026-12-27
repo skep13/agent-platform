@@ -29,6 +29,9 @@ describe("memory and skills", () => {
     expect(() => writeSkill(home, "../escape", "x")).toThrow(/lower-case/);
     expect(() => writeMemory(home, "x".repeat(7000))).toThrow(/limited/);
     expect(knowledgeTools(home, false).map((t) => t.spec.name)).toEqual(["search_chats", "propose_skill", "use_skill", "improve_skill"]);
+    const describes = (listInTool: boolean) => knowledgeTools(home, false, undefined, undefined, undefined, undefined, listInTool).find((t) => t.spec.name === "use_skill")!.spec.description;
+    expect(describes(true)).toContain("release-notes (Write release notes)");
+    expect(describes(false)).not.toContain("release-notes");
   });
 });
 

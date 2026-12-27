@@ -758,14 +758,14 @@ export class ChatService {
   }
 
   /** Memory, skills, earlier chats and scheduled jobs: what makes it the owner's assistant, whichever model answers. */
-  private ownersTools(l: Live, job: Job, creator?: ScheduleCreator): { level: DataLevel; view: DataView; project: ProjectMemory | undefined; locked: boolean; bound: Tool[] } {
+  private ownersTools(l: Live, job: Job, creator?: ScheduleCreator, forAccount = false): { level: DataLevel; view: DataView; project: ProjectMemory | undefined; locked: boolean; bound: Tool[] } {
     const byToken = this.causedByToken(l, job.by);
     const level = this.levelOf(l);
     const view = this.guard.viewFor(level, l.providers);
     const access = this.projectAccess(l, job.by);
     const locked = access === "locked" || job.cloudModel !== undefined;
     const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
-    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken && !l.providers, l.id, view, project, chatsShownTo(creator, byToken)).filter((t) => !locked || t.spec.name !== "search_chats");
+    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken && !l.providers, l.id, view, project, chatsShownTo(creator, byToken), forAccount).filter((t) => !locked || t.spec.name !== "search_chats");
     const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => (l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name)) && !(byToken && NOTE_WRITERS.has(t.spec.name)));
     const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
     return { level, view, project, locked, bound };
@@ -777,7 +777,7 @@ export class ChatService {
     const [account] = model.name.split("/") as [string];
     const root = this.rootOf(l);
     const may = l.mode === "plan" ? "read" : l.auto ? "auto" : "edit";
-    const { view, project, locked, bound } = this.ownersTools(l, job);
+    const { view, project, locked, bound } = this.ownersTools(l, job, undefined, true);
     const others = this.deps.extraTools?.(view, l.unattended) ?? [];
     const own = [...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
     const toolNames = own.map((t) => t.spec.name).join(" ");

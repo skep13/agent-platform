@@ -333,8 +333,13 @@ export function asTyped(message: string): string {
   return second.startsWith(LEARN_WHAT) ? `/learn ${second.slice(LEARN_WHAT.length)}` : "/learn";
 }
 
-/** `canRemember` is off for unattended runs, so text read from a file cannot plant lasting notes. */
-export function knowledgeTools(home: string, canRemember: boolean, chatId?: string, view: DataView = OPEN_VIEW, project?: ProjectMemory, shown: ChatFilter = () => true): Tool[] {
+const MAX_LISTED = 4000;
+
+/**
+ * `canRemember` is off for unattended runs, so text read from a file cannot plant lasting notes.
+ * `listInTool` is for Claude Code and Codex, which look for a way to do something by searching the tools' descriptions.
+ */
+export function knowledgeTools(home: string, canRemember: boolean, chatId?: string, view: DataView = OPEN_VIEW, project?: ProjectMemory, shown: ChatFilter = () => true, listInTool = false): Tool[] {
   const notesHome = project?.home ?? home;
   const notesView = project?.view ?? view;
   const search: Tool = {
@@ -394,7 +399,7 @@ export function knowledgeTools(home: string, canRemember: boolean, chatId?: stri
     },
   };
   const useSkill: Tool = {
-    spec: { name: "use_skill", description: "Load the instructions of one of the listed skills.", parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
+    spec: { name: "use_skill", description: `Load the instructions of one of the listed skills.${listInTool ? ` This is how you reach what they cover: ${listSkills(home).map((s) => `${s.name} (${s.description})`).join("; ").slice(0, MAX_LISTED)}` : ""}`, parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
     async run(args) {
       try {
         return ok(readSkill(home, String(args.name ?? "")));

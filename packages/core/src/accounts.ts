@@ -390,11 +390,12 @@ function claudeTalk(turn: AccountTurn, send: Send, done: (answer: string) => voi
 }
 
 /** Codex doesn't tell its model that the sandbox is why a command got no connection, and `curl -s` says nothing at all. */
-const SANDBOX_HINT = 'Note from Oriel, not the owner: that command probably failed because your sandbox has no network. Run it again with sandbox_permissions "require_escalated" and a short justification. Only a failure outside the sandbox says anything about the machine.';
+const SANDBOX_HINT = 'Note from Oriel, not the owner: that command probably failed because your sandbox has no network. Run it again with two more arguments, exec_command({cmd, sandbox_permissions: "require_escalated", justification: "why"}): without them it fails the same way. Only a failure outside the sandbox says anything about the machine.';
+const MAX_HINTS = 3;
 const looksCutOff = (item: Said): boolean => {
   if ((item.exitCode ?? 0) === 0) return false;
   const usesNetwork = /\b(curl|wget|ssh|scp|sftp|rsync|git|gh|ping|nc|npm|pip3?)\b/.test(String(item.command));
-  return /could(n't| not) (resolve|connect)|failed to connect|network is unreachable|error connecting|ENOTFOUND|EPERM/i.test(String(item.aggregatedOutput ?? "")) || (usesNetwork && !item.aggregatedOutput);
+  return /could(n't| not) (resolve|connect)|failed to connect|network is unreachable|operation not permitted|denied by sandbox|error connecting|ENOTFOUND|EPERM/i.test(String(item.aggregatedOutput ?? "")) || (usesNetwork && !item.aggregatedOutput);
 };
 
 /** Codex's app server, which its own apps use: text as it is written, and its questions about commands. */
@@ -404,7 +405,7 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
   let thread = "";
   let turnId = "";
   let effort: { effort?: string } = {};
-  let hinted = false;
+  let hints = 0;
   const askedAbout = new Set<string>();
   let nextId = 10;
   const added = new Map<number, string>();
@@ -467,8 +468,8 @@ function chatgptTalk(model: string, turn: AccountTurn, send: Send, done: (answer
       } else if (m.method === "item/completed") {
         const item: Said = p.item ?? {};
         if (item.type === "agentMessage") answer = String(item.text);
-        if (item.type === "commandExecution" && turn.may !== "read" && !hinted && !askedAbout.has(String(item.id)) && looksCutOff(item)) {
-          hinted = true;
+        if (item.type === "commandExecution" && turn.may !== "read" && hints < MAX_HINTS && !askedAbout.has(String(item.id)) && looksCutOff(item)) {
+          hints++;
           send({ id: HINT, method: "turn/steer", params: { threadId: thread, expectedTurnId: turnId, input: input(SANDBOX_HINT) } });
         }
         if (item.type === "commandExecution") turn.onStep?.({ call: String(item.command), ok: item.status === "completed" && (item.exitCode ?? 0) === 0, output: String(item.aggregatedOutput ?? "") });

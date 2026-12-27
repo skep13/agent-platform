@@ -170,7 +170,7 @@ describe("a turn by an account", () => {
     expect(await run({ prompt: "wait", onSteer: (steer: (text: string) => boolean) => steer("late") })).toBe("new:medium:wait new:own:late");
   });
 
-  it.skipIf(process.platform === "win32")("chatgpt is told once that its sandbox cut a command off, not when the owner let it out or it only reads", async () => {
+  it.skipIf(process.platform === "win32")("chatgpt is told that its sandbox cut a command off, not when the owner let it out or it only reads", async () => {
     const accounts = speaks("chatgpt", `(m, out, heard) => {
       if (m.method === "initialize") out({ id: m.id, result: {} });
       if (m.method === "thread/start") out({ id: m.id, result: { thread: { id: "th" } } });
@@ -179,8 +179,8 @@ describe("a turn by an account", () => {
         out({ id: m.id, result: { turn: { id: "t" } } });
         if (m.params.input[0].text === "outside") return out({ id: 50, method: "item/commandExecution/requestApproval", params: { itemId: "a", command: "curl x" } });
         failed("a", "false", 1);
-        failed("b", "curl -s http://lamp", 7);
-        failed("c", "curl -s http://lamp", 7);
+        out({ method: "item/completed", params: { item: { id: "b", type: "commandExecution", command: "/bin/zsh -lc x", status: "failed", exitCode: 255, aggregatedOutput: "Command denied by sandbox" } } });
+        if (m.params.input[0].text === "again") for (const id of ["c", "d", "e", "f"]) failed(id, "curl -s http://lamp", 7);
       }
       if (m.id === 50) failed("a", "curl x", 7);
       if (m.method === "turn/start" || m.id === 50) setTimeout(() => {
@@ -191,6 +191,7 @@ describe("a turn by an account", () => {
     await accounts.check();
     const hints = (prompt: string, may: "read" | "edit") => accounts.run(accounts.models()[0]!, { prompt, cwd: temp("cwd"), may, signal: new AbortController().signal, onText: () => undefined, approve: async () => true });
     expect(await hints("inside", "edit")).toBe("1");
+    expect(await hints("again", "edit")).toBe("3");
     expect(await hints("outside", "edit")).toBe("0");
     expect(await hints("inside", "read")).toBe("0");
   });
