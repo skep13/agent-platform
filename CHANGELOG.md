@@ -3,7 +3,7 @@
 What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
 change between versions. Newest first.
 
-## Unreleased
+## 0.2.1 · 2026-12-27
 
 ### Oriel
 

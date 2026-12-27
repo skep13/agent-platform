@@ -184,8 +184,8 @@ You need Node 22 or newer, Git, and a model server such as Ollama. On Linux or a
 ```
 git clone https://github.com/skep13/agent-platform
 cd agent-platform
-git checkout v0.2.0
-sh scripts/install.sh --ref v0.2.0 --service
+git checkout v0.2.1
+sh scripts/install.sh --ref v0.2.1 --service
 ~/.local/bin/annex open
 ```
 
