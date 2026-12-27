@@ -6,7 +6,7 @@ export const SETTINGS_PANELS = ["you", "updates", "models", "schedules", "memory
 export type SettingsPanel = (typeof SETTINGS_PANELS)[number];
 
 /** Everything that isn't a chat, a task or a file, each with what it is for. */
-export function Settings({ online, you, open, commands }: { online: number; you: string; open: (panel: SettingsPanel) => void; commands: () => void }) {
+export function Settings({ online, you, open, commands, secondLook }: { online: number; you: string; open: (panel: SettingsPanel) => void; commands: () => void; secondLook?: ReactNode }) {
   const inside = (icon: string, name: string, hint: string, side?: ReactNode) => (
     <>
       <Icon name={icon} size={18} />
@@ -25,6 +25,7 @@ export function Settings({ online, you, open, commands }: { online: number; you:
         {panel("models", "brain", "Models", "Which are online, and which one to use", `${online} online`)}
         {panel("schedules", "clock", "Scheduled jobs", "Work it does by itself at set times")}
         <a href="#annex">{inside("globe", "Annex", "The shared network of models")}</a>
+        {secondLook}
       </section>
       <section>
         <h2>What it knows</h2>

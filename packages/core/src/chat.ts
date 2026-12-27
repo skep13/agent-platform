@@ -3,9 +3,11 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { formatStep } from "./code.js";
 import { asksEveryTime, keepsWholeCommand, programName, type Tier } from "./safety.js";
+import { addEarlier } from "./earlier.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
-import { runAgent } from "./agent.js";
+import { runAgent, type AgentStep } from "./agent.js";
 import { exploreTool } from "./explore.js";
+import { lastSaid, secondLookOn, setSecondLook, takeSecondLook } from "./second-look.js";
 import { describeChecks } from "./harness.js";
 import { DEFAULT_CONFIG, loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
@@ -65,6 +67,7 @@ Ctrl-C stops it. Commands typed meanwhile run when it has finished. Useful extra
   /apply              merge the changes into your repository
   /discard            throw the changes away and start fresh
   /sessions           saved chats for this repository (resume: annex-chat --continue)
+  /second-look [on|off]   have changed code looked at again before it says done
   /todo  /tools  /compact  /clear  /help  /exit`;
 
 export const chatSystem = (name: string): string => `You are ${name}, a careful senior engineer working with the owner in a copy (git worktree) of their repository. The owner reads each step as it happens.
@@ -307,8 +310,10 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const allTools = (): Tool[] => [...defaultTools(), todoTool, ...mcp.tools, guideTool(), ...annexTools(annex)];
   const toolsFor = (): Tool[] => (mode === "plan" ? allTools().filter((t) => READ_ONLY.has(t.spec.name)) : allTools());
   let history: AgentMessage[] = [];
+  let earlier: AgentMessage[] = [];
   if (saved) {
     history = saved.history;
+    earlier = Array.isArray(saved.earlier) ? saved.earlier : [];
     todos = saved.todos ?? [];
     if (mode === "build") mode = saved.mode;
   }
@@ -331,6 +336,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         model: choice?.model,
         mode,
         history,
+        ...(earlier.length ? { earlier } : {}),
         todos,
         title,
         created,
@@ -443,9 +449,16 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     const chosen = choice;
     const signal = io.turnSignal?.();
     let streamed = false;
+    const forgotten: AgentMessage[] = [];
     const spinner = io.banner ? createSpinner(io.write) : undefined;
     spin = spinner;
     spinner?.start();
+    const showStep = (s: AgentStep) => {
+      spinner?.stop();
+      ensureLine();
+      io.line(formatStep(s));
+      spinner?.start();
+    };
     try {
       const result = await runAgent({
         provider: choice.provider,
@@ -474,20 +487,45 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
           streamed = true;
           out(d);
         },
-        onStep: (s) => {
-          spinner?.stop();
-          ensureLine();
-          io.line(formatStep(s));
-          spinner?.start();
-        },
+        onStep: showStep,
         keepWorkOnError: true,
+        ...(mode === "build" && secondLookOn(home)
+          ? {
+              secondLook: (claim, checks) =>
+                takeSecondLook(
+                  {
+                    provider: chosen.provider,
+                    model: chosen.model,
+                    turn,
+                    root: sandbox.path,
+                    request: text,
+                    before: lastSaid(history),
+                    changes: () => diffSandbox(sandbox, signal, checkpoints.at(-1) ?? base),
+                    signal,
+                    contextTokens: profile.contextTokens,
+                    temperature: profile.temperature,
+                    onStep: showStep,
+                    onNotice: (said) => {
+                      spinner?.stop();
+                      ensureLine();
+                      io.line(`(${said})`);
+                      spinner?.start();
+                    },
+                  },
+                  claim,
+                  checks,
+                ),
+            }
+          : {}),
         onNotice: (text) => io.line(`(${text})`),
         pinned: () => (todos.length ? `The to-do list:\n${todos.map((t) => `- [${t.status}] ${t.text}`).join("\n")}` : ""),
         onCompact: (before, after) => io.line(`(older messages summarised: ~${before} to ~${after} tokens)`),
+        onForgotten: (messages) => forgotten.push(...messages),
       });
       spinner?.stop();
       ensureLine();
       history = result.messages.slice(1);
+      earlier = addEarlier(earlier, forgotten);
       if (!streamed && result.summary) io.line(result.summary);
       if (result.stopReason === "max_turns") io.line('(stopped after many steps. Say "continue" to go on.)');
       if (result.stopReason === "stopped") io.line("(stopped)");
@@ -642,7 +680,13 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         return "ok";
       case "clear":
         history = [];
+        earlier = [];
         io.line("Conversation cleared (your changes stay).");
+        return "ok";
+      case "second-look":
+        if (arg === "on" || arg === "off") setSecondLook(home, arg === "on");
+        else if (arg) io.line("Use /second-look on or /second-look off.");
+        io.line(`second look at code changes: ${secondLookOn(home) ? "on" : "off"}`);
         return "ok";
       case "compact": {
         if (!choice) return "ok";
@@ -650,6 +694,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         const before = estimateTokens(history);
         const compacted = await compactMessages([{ role: "system", content: "" }, ...history], async (t) => (await turn({ provider: c.provider, model: c.model, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content, 4).catch(() => null);
         if (compacted) {
+          earlier = addEarlier(earlier, history.slice(0, history.length - (compacted.length - 2)));
           history = compacted.slice(1);
           io.line(`summarised: ~${before} to ~${estimateTokens(history)} tokens`);
         } else io.line("Nothing to summarise yet.");

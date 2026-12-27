@@ -38,6 +38,14 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-26 · Claude · Ideas from five other agents, in Oriel
+
+- Branch `oriel-harness-features`, not pushed. The ranked list, what was left out and why: `docs/HARNESS-COMPARISON.md`.
+- New files: `chat-search.ts`, `earlier.ts`, `second-look.ts` (core), `line-changes.ts` (web). `runAgent` has two new hooks, `onForgotten`
+  and `secondLook`. `searchChats` moved out of `knowledge.ts` and takes one object. `remember` counts as a tool that reads other work.
+- The second look is off by default and only tested with scripted models. Next: measure it on a real local model, with and without,
+  before anyone turns it on for everybody.
+
 ### 2026-12-26 · Claude · Privacy policy covers models run by online services
 
 - A model on Annex can be one that a hosted service runs. The privacy policy, the guide and the help assistant's summary now say so,

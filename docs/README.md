@@ -18,6 +18,7 @@ For help using Annex or Oriel, start with [the guide](https://network.roomofais.
 | [SECRETS.md](SECRETS.md) | Secrets an agent can use but never see: storing one, who may use it, limits |
 | [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md), [PROVIDERS.md](PROVIDERS.md), [CONNECTORS.md](CONNECTORS.md) | Subscriptions, cloud providers and connectors |
 | [HARNESS-FEATURES.md](HARNESS-FEATURES.md), [ACP.md](ACP.md), [EVALS.md](EVALS.md) | The terminal harness, editors, and testing models |
+| [HARNESS-COMPARISON.md](HARNESS-COMPARISON.md) | What Oriel took from five other agents, what it left out, and the second look at code |
 | [API.md](API.md) | The HTTP API |
 
 ## Annex

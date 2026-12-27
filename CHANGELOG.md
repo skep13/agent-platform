@@ -5,6 +5,18 @@ change between versions. Newest first.
 
 ## Unreleased
 
+### Oriel
+
+- **Notes that stay tidy.** When you tell Oriel something new, it can replace the note that is now out of date. Facts about you have
+  their own list under **Settings**, then **Memory**, apart from notes about your work.
+- **Better search of old chats.** The best match comes first, and Oriel can open the conversation around it.
+- **Long chats keep their beginning.** After older messages are summarised you can still scroll back to them, and Oriel can search them.
+  This starts with chats summarised from this version on.
+- **Skills that improve.** Oriel can suggest a change to a skill that was wrong or missed a step. You see the lines that differ, and
+  nothing changes until you approve it. Type `/learn` to have it keep what you just did.
+- **A second look at code, off by default.** Before Oriel says a code change is done, a helper that can only read compares it with what
+  you asked for. It takes longer, and we haven't measured yet how much it helps. Turn it on in **Settings**.
+
 ### Annex
 
 - **You don't need a model of your own while Annex is being tested.** Create an account and start a project, and members' models do the work.

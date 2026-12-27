@@ -29,6 +29,8 @@ Ctrl-C or /stop stops it. Other commands typed meanwhile run when it has finishe
   /exit               leave; with changes not applied yet, asks what to do with them
   /job [request]      hand this off to a queued job (your last message if no request)
   /job code [request] the same, as a coding job on this repository
+  /learn [what]       have it offer what was just done as a skill, for you to approve
+  /second-look on|off  have changed code looked at again before it says done
   /todo  /help  /exit`;
 
 const short = (id: string) => id.slice(0, 8);
@@ -252,6 +254,14 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
       case "stop":
         await client.chatAction(chat.id, "stop").then(() => print("Stopping."), (e) => print(e instanceof Error ? e.message : String(e)));
         return false;
+      case "learn":
+        await turn(text);
+        return false;
+      case "second-look": {
+        if (arg && arg !== "on" && arg !== "off") return print("Use /second-look on or /second-look off."), false;
+        print(`second look at code changes: ${(await client.secondLook(arg ? arg === "on" : undefined)) ? "on" : "off"}`);
+        return false;
+      }
       case "todo": {
         const todos = (await client.chat(chat.id)).chat.todos;
         print(todos.length ? todos.map((t) => `  [${t.status === "done" ? "x" : t.status === "doing" ? "~" : " "}] ${t.text}`).join("\n") : "(no steps listed)");
