@@ -461,7 +461,7 @@ export function Login({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.login(token.trim());
+      await api.signIn(token.trim());
       setToken("");
       onDone();
     } catch (err) {

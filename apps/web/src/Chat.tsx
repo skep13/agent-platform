@@ -22,7 +22,10 @@ import { notify } from "./notify";
 import "./chat.css";
 
 type Panel = SettingsPanel | "settings" | "files" | "folder" | "changes" | "preview" | null;
-const TITLES = { settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone app", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
+const TITLES = { settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
+const LIST_MS = 15_000;
+const AWAY_MS = 10_000;
+const pairingFailed = () => sessionStorage.getItem("pairing") === "failed";
 interface Command {
   name: string;
   hint: string;
@@ -147,6 +150,22 @@ export function Chat() {
     return () => stream.current?.close();
   }, [refresh, fail]);
 
+  // Chats can be started and carried on from another device, so keep the list current while this page is in view.
+  const showing = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    let left = 0;
+    const list = () => document.visibilityState === "visible" && void call<{ chats: Summary[] }>("/api/chats").then((c) => setChats(c.chats), () => undefined);
+    const turned = () => {
+      if (document.visibilityState !== "visible") return void (left = Date.now());
+      list();
+      // A phone cuts a hidden page's connection without telling it, so what came meanwhile is fetched again.
+      if (left && Date.now() - left > AWAY_MS && matchMedia("(pointer: coarse)").matches) showing.current();
+    };
+    const every = setInterval(list, LIST_MS);
+    document.addEventListener("visibilitychange", turned);
+    return () => (clearInterval(every), document.removeEventListener("visibilitychange", turned));
+  }, []);
+
   useEffect(() => {
     // Follow the answer only while the reader is at the bottom.
     const el = scroller.current;
@@ -257,6 +276,8 @@ export function Chat() {
     });
   };
 
+  showing.current = () => open && void show(open.id).catch(lost);
+
   /** An open chat that is no longer there is closed, not left looking busy. */
   const lost = (e: unknown) => {
     if (!(e instanceof Unauthorized)) blank();
@@ -343,8 +364,8 @@ export function Chat() {
     { name: "discord", hint: "Approvals and results on Discord", run: () => setPanel("discord") },
     { name: "store", hint: "More how-tos to add", run: () => setPanel("store") },
     { name: "annex", hint: "The shared network of models", run: () => void (location.hash = "annex") },
-    { name: "phone", hint: "The same app, laid out for a phone", run: () => void (location.hash = "phone") },
-    { name: "pair", hint: "Pair the phone app with a one-time code", run: () => setPanel("phone") },
+    { name: "phone", hint: "Approvals and tasks, laid out for a phone", run: () => void (location.hash = "phone") },
+    { name: "pair", hint: "Use it from your phone", run: () => setPanel("phone") },
     { name: "profile", hint: "Your name, and how it should answer", run: () => setPanel("you") },
     { name: "look", hint: "Its name, picture and logo", run: () => setPanel("look") },
     { name: "update", hint: "Your version, and updating by itself", run: () => setPanel("updates") },
@@ -478,7 +499,7 @@ export function Chat() {
         onSubmit={(e) => {
           e.preventDefault();
           setNotice("");
-          api.login(token.trim()).then(() => setToken("")).then(refresh).then(() => (open ? show(open.id).catch(lost) : undefined)).catch((err) => setNotice(err instanceof Error ? err.message : String(err)));
+          api.signIn(token.trim()).then(() => setToken("")).then(refresh).then(() => (open ? show(open.id).catch(lost) : undefined)).catch((err) => setNotice(err instanceof Error ? err.message : String(err)));
         }}
       >
         <Mark />
@@ -488,9 +509,9 @@ export function Chat() {
             No need to type anything on this computer: run <code>annex open</code> in a terminal, or use the desktop app. Or paste your owner token.
           </p>
         ) : (
-          <p>Paste your owner token to sign in.</p>
+          <p>{pairingFailed() ? "That code has ended or was used. Make a new one" : "Enter the code"} from <b>Settings</b>, <b>Phone</b> on your computer, or your owner token.</p>
         )}
-        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Owner token" />
+        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Code or owner token" />
         <button type="submit" className="primary">Sign in</button>
         {notice && <p className="notice">{notice}</p>}
       </form>

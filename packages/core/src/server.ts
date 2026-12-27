@@ -12,7 +12,7 @@ import { parseJobBrowser } from "./job-browser-policy.js";
 import { previewPolicy } from "./previews.js";
 import { mountPairing } from "./pairing-routes.js";
 import type { PairingCodes } from "./pairing.js";
-import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
+import { DEVICE_COOKIE, removableName, SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import { addAllowedHost, AllowedHostError, HOST_NAME, SKILLS, type Config, type Skill } from "./config.js";
 import type { Model, Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
@@ -303,7 +303,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const presented = bearerToken(header);
     if (header !== undefined && presented === null) return unauthorized(c, "authorization must be: Bearer <token>");
     const principal =
-      presented !== null ? tokenAuth.authenticate(presented) : tokenAuth.sessionPrincipal(getCookie(c, SESSION_COOKIE));
+      presented !== null ? tokenAuth.authenticate(presented) : (tokenAuth.sessionPrincipal(getCookie(c, SESSION_COOKIE)) ?? tokenAuth.devicePrincipal(getCookie(c, DEVICE_COOKIE)));
     if (!principal) {
       return unauthorized(c, presented === null && header === undefined ? "missing token: send Authorization: Bearer <token>" : "invalid token");
     }
@@ -436,12 +436,18 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.post("/api/logout", (c) => {
     tokenAuth?.endSession(getCookie(c, SESSION_COOKIE));
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    // Signing out a paired phone also unpairs it, so its cookie is worth nothing afterwards.
+    const phone = tokenAuth?.devicePrincipal(getCookie(c, DEVICE_COOKIE));
+    deleteCookie(c, DEVICE_COOKIE, { path: "/" });
+    if (phone) tokenAuth!.revokeToken(removableName(phone)!);
     return c.json({ ok: true });
   });
 
   const ownerRoutes = (handler: (c: Context<Env>, manager: Auth) => Response | Promise<Response>) => (c: Context<Env>) => {
     if (!tokenAuth) return c.json({ error: 'token auth is off (server.auth is "off"), there are no tokens' }, 409);
-    if (c.get("principal").kind !== "owner") return c.json({ error: OWNER_ONLY_MESSAGE }, 403);
+    const principal = c.get("principal");
+    if (principal.kind !== "owner") return c.json({ error: OWNER_ONLY_MESSAGE }, 403);
+    if (principal.device !== undefined) return c.json({ error: "A paired phone can't change who has access. Use your computer." }, 403);
     return handler(c, tokenAuth);
   };
 
@@ -463,7 +469,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     }
   }));
 
-  app.get("/api/tokens", ownerRoutes((c, manager) => c.json({ ownerTokenFile: manager.ownerTokenPath, tokens: manager.listTokens() })));
+  app.get("/api/tokens", ownerRoutes((c, manager) => c.json({ ownerTokenFile: manager.ownerTokenPath, tokens: manager.listTokens(), devices: manager.listDevices() })));
 
   app.post("/api/tokens", limitBody, ownerRoutes(async (c, manager) => {
     const body = (await c.req.json().catch(() => null)) as { name?: unknown } | null;
@@ -499,7 +505,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     });
   }
 
-  mountPairing(app, { auth: tokenAuth, server: config.server, tokenEnded: (name) => projects?.dropToken(name), ...(extras.pairing ? { codes: extras.pairing } : {}) });
+  mountPairing(app, { auth: tokenAuth, server: config.server, isHttps, tokenEnded: (name) => projects?.dropToken(name), ...(extras.pairing ? { codes: extras.pairing } : {}) });
 
   const look = extras.look ?? new Look(join(config.dataDir, "look"), config.brand.name);
   mountLook(app, look);
@@ -939,7 +945,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         void stream.close();
       };
       const closeWhenRevoked = (name: string) => {
-        if (principal.kind === "named" && principal.name === name) closeStream();
+        if (removableName(principal) === name) closeStream();
       };
       const sessionId = c.req.header("authorization") === undefined ? getCookie(c, SESSION_COOKIE) : undefined;
       const detachers = tokenAuth
@@ -1226,7 +1232,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         };
         const detachers = tokenAuth
           ? [
-              tokenAuth.onRevoked((name) => principal.kind === "named" && principal.name === name && closeStream()),
+              tokenAuth.onRevoked((name) => removableName(principal) === name && closeStream()),
               ...(sessionId ? [tokenAuth.onSessionEnded(sessionId, () => closeStream())] : []),
             ]
           : [];

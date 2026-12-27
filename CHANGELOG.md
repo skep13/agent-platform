@@ -12,6 +12,9 @@ change between versions. Newest first.
 - **Open a folder** from the button under the message box, or with `/folder`. Oriel uses it where it is, with nothing to upload. It can edit
   in a Git repository and read anywhere else.
 - **The model button** shows how full the chat is and whether the model thinks, next to the models you can change to.
+- **Use it from your phone's browser**, with no app. **Settings**, **Phone** shows a code to scan. Then you see the same chats as on your
+  computer, live, and can type, stop and answer. Each phone can be removed by itself. Your computer needs an address the phone can reach:
+  the guide shows how with Tailscale.
 - **Shorter settings panels.** What is kept where is now one entry in the guide.
 
 ### Annex

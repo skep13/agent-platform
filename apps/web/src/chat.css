@@ -366,6 +366,11 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .help .sr-only, .you-form .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .phone-code svg { display: block; width: 100%; max-width: 260px; margin: 0 auto 12px; border-radius: var(--r); }
 .phone-code dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.annex .holders { list-style: none; margin: 0; padding: 0; }
+.holders li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.holders li + li { border-top: 1px solid var(--line); }
+.holders span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.holders small { color: var(--dim); }
 .phone-code dt { color: var(--muted); }
 .phone-code dd { margin: 0; user-select: all; }
 

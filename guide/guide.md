@@ -257,7 +257,7 @@ Choose the folder button under the message box, then **Open a folder**. Or type 
 - In a Git repository Oriel can edit. It works on its own copy, and `/apply` puts the changes in your files.
 - In any other folder it can only read.
 
-A chat stays in the folder it started in, so choosing another folder starts a new chat. Your home folder as a whole and hidden folders can't be opened. This works on the computer Oriel runs on, not from your phone. For single files, choose **Files** or drop them on the page.
+A chat stays in the folder it started in, so choosing another folder starts a new chat. Your home folder as a whole and hidden folders can't be opened. You open folders on the computer Oriel runs on, not from your phone. For single files, choose **Files** or drop them on the page.
 
 ### How much can the model remember, and does it think?
 Also: context window tokens full percent thinking reasoning mode model menu
@@ -302,10 +302,25 @@ Also: approval permission allow deny always confirm safe security
 
 It asks before it runs a command it hasn't been allowed to run, and before anything leaves your computer. **Allow once** is for this time only. **Always allow** remembers that command. Anything sent to Annex is asked about every time.
 
-### How do I get Oriel on my phone?
-Also: telegram discord mobile remote away message
+### How do I use Oriel from my phone?
+Also: mobile remote away session browser qr code pair scan tailscale continue carry on type phone
 
-Open **Settings** and choose **Telegram** or **Discord**, then follow the steps in the panel. Only the chats you pair can talk to it, and they are read only until you change that. You can also [open Oriel on your phone](https://github.com/skep13/agent-platform/blob/main/docs/PHONE.md).
+Your phone opens Oriel in its browser, so there is no app to install. You see the same chats as on your computer. You can type into one that is working, stop it, answer what it asks, and carry on at your computer later.
+
+**Give your computer an address, once.** Your phone has to reach your computer. [Tailscale](https://tailscale.com/download) does this without opening it to the internet, and is free for personal use.
+
+1. Install Tailscale on your computer and your phone, and sign in to the same account on both.
+2. On your computer, run `tailscale serve --bg 4400`. The first time, it may give you a link to turn on HTTPS. It then shows an address ending in `.ts.net`.
+3. In Oriel on your computer, open **Settings**, then **Phone**. Paste the address and choose **Save**.
+
+**Connect the phone.** Choose **Connect a phone** and scan the code with your phone's camera. The code works once, for five minutes. To keep Oriel on your home screen, use your browser's **Add to Home Screen**. If it asks you to sign in when you open it from there, make another code and type it in.
+
+Your computer has to be on, with Oriel running. To take a phone out, choose **Remove** beside it in **Settings**, **Phone**. Do this if you lose the phone.
+
+### Can I message Oriel from Telegram or Discord?
+Also: telegram discord bot message chat app
+
+Open **Settings** and choose **Telegram** or **Discord**, then follow the steps in the panel. Only the chats you pair can talk to it, and they are read only until you change that.
 
 ### How do I link Oriel to Annex?
 Also: connect key token annex tab together both ar_

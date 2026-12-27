@@ -1,4 +1,5 @@
 import { learnLook } from "./look";
+import { isPairingCode } from "./phone-lib";
 import type { Preview } from "./preview-pane";
 
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -146,6 +147,12 @@ export interface Task extends TaskSummary {
 }
 
 export type SharedItem = { task: string } | { preview: string };
+
+/** A phone or program with access of its own. */
+export interface Holder {
+  name: string;
+  createdAt: string;
+}
 
 export interface PhoneCode {
   name: string;
@@ -365,9 +372,13 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token }),
     }).then(json<{ ok: true }>),
+  pair: (code: string) => postJson<{ name: string }>("/api/pair", { code }),
+  /** What someone types to get in: a code from their computer, or the owner token. */
+  signIn: (typed: string): Promise<unknown> => (isPairingCode(typed) ? api.pair(typed) : api.login(typed)).then(() => sessionStorage.removeItem("pairing")),
+  allowHost: (host: string) => postJson<unknown>("/api/server/allowed-hosts", { host }),
   phoneAddresses: () => fetch("/api/pairing").then(json<{ addresses: string[] }>),
-  phoneCode: (name: string, address: string) => postJson<PhoneCode>("/api/pairing", { address, ...(name ? { name } : {}) }),
-  tokens: () => fetch("/api/tokens").then(json<{ tokens: { name: string; createdAt: string }[] }>),
+  phoneCode: (name: string, address: string, browser: boolean) => postJson<PhoneCode>("/api/pairing", { address, browser, ...(name ? { name } : {}) }),
+  tokens: () => fetch("/api/tokens").then(json<{ tokens: Holder[]; devices?: Holder[] }>),
   revokeToken: (name: string) => fetch(`/api/tokens/${encodeURIComponent(name)}`, { method: "DELETE" }).then(json<{ revoked: string }>),
   shares: () => fetch("/api/shares").then(json<{ shares: Share[]; reach: ShareReach }>),
   makeShare: (item: SharedItem, days: number) => postJson<{ share: Share; url: string; reach: ShareReach }>("/api/shares", { ...item, days }),

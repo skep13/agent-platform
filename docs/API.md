@@ -203,9 +203,9 @@ more actions for the owner.
 
 | Route | Reply |
 |---|---|
-| `GET /api/tokens` | `{ "ownerTokenFile": "<path>", "tokens": [{ "name", "createdAt" }] }`: names and times only |
+| `GET /api/tokens` | `{ "ownerTokenFile": "<path>", "tokens": [{ "name", "createdAt" }], "devices": [{ "name", "createdAt" }] }`: names and times only. `devices` are the owner's [connected phones](PHONE.md#connecting-a-phone) |
 | `POST /api/tokens` with `{ "name": "laptop" }` | **201** `{ "name", "createdAt", "token" }`. The token is shown here once; only its SHA-256 hash is stored |
-| `DELETE /api/tokens/:name` | `{ "revoked": "laptop" }`; the token stops working at once, its sessions end and its open event streams close. 404 `not found` for an unknown name |
+| `DELETE /api/tokens/:name` | `{ "revoked": "laptop" }`; the token stops working at once, its sessions end and its open event streams close. Removes a connected phone the same way. 404 `not found` for an unknown name |
 
 A name is 1 to 64 letters, digits, `.`, `-` or `_`, starting with a letter or
 digit, unique ignoring case, and not `owner` (400 for a bad name, 409 for a
@@ -234,8 +234,8 @@ these answer 409.
 | Route | Reply |
 |---|---|
 | `GET /api/pairing` | Owner only. `{ "addresses": ["https://annex.example.com"] }`: the entries of `server.allowedHosts` a phone could use, `https` for names and `http` for private addresses in numbers |
-| `POST /api/pairing` with `{ "name"?, "address"? }` | Owner only. **201** `{ "name", "address", "code", "expires", "link", "qr" }`. `address` must be one of the list and is its first entry when left out; `name` follows the rules above and is `phone`, `phone-2` and so on when left out. `link` is `annex://pair?address=…&code=…` and `qr` the same as rows of `0` and `1`. 409 when the core has no address a phone can reach |
-| `POST /api/pair` with `{ "code" }` | Needs no token: the code is the proof. **201** `{ "name", "token" }`, a new named token. 403 for a code that is wrong, used or ended |
+| `POST /api/pairing` with `{ "name"?, "address"?, "browser"? }` | Owner only. **201** `{ "name", "address", "code", "expires", "link", "qr" }`. `address` must be one of the list and is its first entry when left out; `name` follows the rules above and is `phone`, `phone-2` and so on when left out. `link` is `annex://pair?address=…&code=…`, or `<address>/#pair=<code>` with `browser` true, and `qr` the same as rows of `0` and `1`. 409 when the core has no address a phone can reach |
+| `POST /api/pair` with `{ "code" }` | Needs no token: the code is the proof. **201** `{ "name", "token" }`, a new named token. For a code made with `"browser": true` it is `{ "name" }` and the `annex_device` cookie, which is the owner's access. 403 for a code that is wrong, used or ended |
 | `POST /api/unpair` | The named token that asks is revoked: `{ "revoked": "phone" }`. 403 for the owner token |
 
 A code is 10 letters and digits (50 bits), works once, and ends after 5 minutes,
