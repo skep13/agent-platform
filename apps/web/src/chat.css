@@ -403,3 +403,9 @@ html.snow .composer { background: transparent; }
 .note-list .actions { align-items: center; }
 .proposal .diff span { white-space: pre-wrap; overflow-wrap: anywhere; }
 .note-list :is(h3, p) { margin: 0; }
+
+.inside section { margin-bottom: 28px; }
+.inside pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
+.inside p, .inside li { overflow-wrap: anywhere; }
+.inside ul { list-style: none; margin: 0; padding: 0; }
+.inside li { padding: 4px 0; }

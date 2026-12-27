@@ -3,6 +3,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { chatSystemPrompt, approvalKey, expandMentions, rememberable } from "./chat.js";
+import { backupFolder } from "./backup.js";
 import { asksEveryTime, type Tier } from "./safety.js";
 import { detectRuntime, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector } from "./containers.js";
 import { addEarlier, wholeChat } from "./earlier.js";
@@ -50,7 +51,7 @@ import type { CheckReport } from "./harness.js";
 import { Leftovers, type ChatKind } from "./coding.js";
 import { applyMessage, noteChecks, proofOf, type CheckRecord, type Proof } from "./proof.js";
 import { UntrustedGitError } from "./git-hardening.js";
-import { clip, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
+import { clip, DEFAULT_COMMAND_POLICY, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import { createPreviewTool, PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import { cloudOffer, cloudQuestion, cloudRefused, consentTo, readConsent, type CloudConsent } from "./cloud-consent.js";
@@ -128,6 +129,8 @@ export interface ChatSummary {
   branch: string;
   model: string | null;
   mode: Mode;
+  /** May leave Read only. Only for a chat that is open. */
+  canAct?: boolean;
   auto?: true;
   status: ChatStatus;
   updated: string;
@@ -229,6 +232,7 @@ interface Live {
   listeners: Set<(seq: number, event: ChatEvent) => void>;
   /** Only the owner turns this on, and only their own turns use it. */
   auto?: true;
+  hasCopy?: true;
   accountSession?: AccountSession;
   /** Passes a message on to a Claude or ChatGPT session that is working. */
   steer?: (text: string) => boolean;
@@ -435,6 +439,22 @@ export class ChatService {
     };
   }
 
+  /** May leave Read only: in a working copy, or the owner's own chat in the shared folder, where changes are made to the files themselves. */
+  private mayAct(l: Live): boolean {
+    return !readOnlyFolder(l.sandbox) || (!l.unattended && l.by === OWNER_NAME && l.byToken === undefined && !l.tokenTouched && isSharedFolder(l.sandbox.repo));
+  }
+
+  /** The shared folder has no undo, so it is copied once before a chat's first turn that may change it. */
+  private keepCopy(l: Live): void {
+    if (l.hasCopy || l.mode !== "build" || l.unattended || !readOnlyFolder(l.sandbox)) return;
+    l.hasCopy = true;
+    try {
+      backupFolder(l.sandbox.repo, this.deps.home);
+    } catch {
+      this.emit(l, { type: "notice", text: "The shared folder is too big to copy first, so a change to its files can't be taken back. Commands and everything else work as usual." });
+    }
+  }
+
   private summary(l: Live): ChatSummary {
     return {
       id: l.id,
@@ -443,6 +463,7 @@ export class ChatService {
       branch: l.sandbox.branch,
       model: l.model?.id ?? null,
       mode: l.mode,
+      canAct: this.mayAct(l),
       ...(l.auto ? { auto: true as const } : {}),
       status: l.status,
       updated: l.updated ?? l.created,
@@ -581,7 +602,7 @@ export class ChatService {
     l.schedule = opts.schedule;
     l.secretsWithoutAsking = opts.secretsWithoutAsking;
     // A plain folder has no working copy, so it is edited only by a job the owner gave that right.
-    l.mode = opts.writes ? "build" : plain ? "plan" : (opts.mode ?? "build");
+    l.mode = opts.writes ? "build" : plain ? (opts.mode === "build" && this.mayAct(l) ? "build" : "plan") : (opts.mode ?? "build");
     l.approver = opts.approver;
     l.base = plain ? "" : await headSha(sandbox);
     if (this.projectGone(l)) {
@@ -672,6 +693,8 @@ export class ChatService {
     if (!provider && !isAccount) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
     if (isAccount && (this.causedByToken(l, by) || l.unattended || !this.deps.accounts)) throw new ChatStateError("Only the owner can use their own accounts, in a chat nobody else has written in. Choose another model.", "invalid");
     if (by !== OWNER_NAME) this.markTokenTouched(l);
+    if (l.mode === "build" && !l.unattended && !this.mayAct(l)) l.mode = "plan";
+    this.keepCopy(l);
     l.turnBy = by;
     l.turnToken = byToken;
     l.notes = [];
@@ -728,16 +751,33 @@ export class ChatService {
     l.history = history;
   }
 
+  /** Memory, skills, earlier chats and scheduled jobs: what makes it the owner's assistant, whichever model answers. */
+  private ownersTools(l: Live, job: Job, creator?: ScheduleCreator): { level: DataLevel; view: DataView; project: ProjectMemory | undefined; locked: boolean; bound: Tool[] } {
+    const byToken = this.causedByToken(l, job.by);
+    const level = this.levelOf(l);
+    const view = this.guard.viewFor(level, l.providers);
+    const access = this.projectAccess(l, job.by);
+    const locked = access === "locked" || job.cloudModel !== undefined;
+    const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
+    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken && !l.providers, l.id, view, project, chatsShownTo(creator, byToken)).filter((t) => !locked || t.spec.name !== "search_chats");
+    const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => (l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name)) && !(byToken && NOTE_WRITERS.has(t.spec.name)));
+    const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
+    return { level, view, project, locked, bound };
+  }
+
   /** A turn by the owner's own Claude or ChatGPT account. Its program works in the same copy, so changes are shown and applied as always. */
   private async accountTurn(l: Live, model: Model, expanded: string, label: string, job: Job): Promise<void> {
     const signal = l.abort!.signal;
     const [account] = model.name.split("/") as [string];
     const root = this.rootOf(l);
     const may = l.mode === "plan" ? "read" : l.auto ? "auto" : "edit";
-    const view = this.guard.viewFor(this.levelOf(l));
-    const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
-    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : " If you have a sandbox, a command that needs the network, such as git push, gh or ssh, has to run outside it: ask for that."}`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), projectNotes(account, root)].filter(Boolean).join("\n\n");
-    const session = l.accountSession?.account === account && l.accountSession.seen <= l.history.length ? l.accountSession : undefined;
+    const { view, project, locked, bound } = this.ownersTools(l, job);
+    const others = this.deps.extraTools?.(view, l.unattended) ?? [];
+    const own = [...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
+    const toolNames = own.map((t) => t.spec.name).join(" ");
+    const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files, and help with anything they ask: their files, their machines, their home, the web." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
+    const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : " If you have a sandbox, a command that needs the network, such as git push, gh or ssh, has to run outside it: ask for that."}`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), knowledgePrompt(this.deps.home, view, project, !locked), projectNotes(account, root)].filter(Boolean).join("\n\n");
+    const session = l.accountSession?.account === account && l.accountSession.tools === toolNames && l.accountSession.seen <= l.history.length ? l.accountSession : undefined;
     const before = l.history.slice();
     const user = { role: "user" as const, content: expanded };
     // Whole words only, so a stored secret can't slip through in two halves.
@@ -755,11 +795,18 @@ export class ChatService {
         system: this.hide(system),
         prompt: accountPrompt(before, expanded),
         ...(session ? { resume: { session: session.id, prompt: `${session.may === may ? "" : `(The owner changed what you may do. This counts from now on, whatever was said before: ${MAY[may]})\n\n`}${accountPrompt(before.slice(session.seen), expanded)}` } } : {}),
-        onSession: (id) => (l.accountSession = { account, id, seen: before.length, may }),
+        onSession: (id) => (l.accountSession = { account, id, seen: before.length, may, tools: toolNames }),
         onSteer: (steer) => {
           l.steer = steer;
           for (const note of this.takeNotes(l)) if (steer(note)) l.history.push({ role: "user", content: note });
         },
+        tools: own.map((t) => ({
+          spec: t.spec,
+          run: async (args) => {
+            const said = await t.run(args, { root, signal, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 0, approve: (req) => this.askOwner(l, req) });
+            return { ok: said.ok, output: this.hide(said.output) };
+          },
+        })),
         isCode: this.kindOf(l) === "code",
         cwd: root,
         may,
@@ -812,14 +859,7 @@ export class ChatService {
     const leftovers = kind === "code" && l.mode === "build" ? new Leftovers() : undefined;
     const all: Tool[] = [...(leftovers ? reading.map((t) => leftovers.watch(t)) : reading), ...(kind === "code" ? [explore] : []), todoTool, ...mcpTools];
     const previewing = this.deps.previews ? [createPreviewTool(this.deps.previews, l.id, () => this.rootOf(l), () => l.fetched, (preview) => this.emit(l, { type: "preview", preview }), () => this.levelOf(l) === "local-only")] : [];
-    const level = this.levelOf(l);
-    const view = this.guard.viewFor(level, l.providers);
-    const access = this.projectAccess(l, job.by);
-    const locked = access === "locked" || job.cloudModel !== undefined;
-    const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
-    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken && !l.providers, l.id, view, project, chatsShownTo(creator, byToken)).filter((t) => !locked || t.spec.name !== "search_chats");
-    const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => (l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name)) && !(byToken && NOTE_WRITERS.has(t.spec.name)));
-    const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
+    const { level, view, project, locked, bound } = this.ownersTools(l, job, creator);
     const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
@@ -1115,7 +1155,7 @@ export class ChatService {
   async setMode(id: string, mode: Mode, auto = false): Promise<void> {
     const l = await this.open(id);
     this.idle(l);
-    if (mode === "build") this.writable(l);
+    if (mode === "build" && !this.mayAct(l)) throw new ChatStateError("This folder is not a git repository, so the chat can only read it. Run git init and commit first to let it edit.", "conflict");
     l.mode = mode;
     if (auto && mode === "build") l.auto = true;
     else delete l.auto;

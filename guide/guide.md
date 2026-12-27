@@ -138,7 +138,7 @@ Open the project. The document, the files and a live preview of any web page are
 ### Can it make something for my own computer?
 Also: oriel handoff hand-off fix script run install machine
 
-Yes. Tick **It's for my own computer** when you write the project. The models write the fix and test what they can in the sandbox. When it is done it waits in Oriel's Annex tab, and Oriel asks you before each step. Annex itself never touches your computer.
+Yes. Tick **It's for my own computer** when you write the project. The models write the fix and test what they can in the sandbox. When it is done, `annex network` lists it on that computer, and Oriel asks you before each step. Annex itself never touches your computer.
 
 ## Tools, sandbox and desktop
 
@@ -390,7 +390,7 @@ Open **Settings** and choose **Telegram** or **Discord**, then follow the steps 
 Also: connect key token annex tab together both ar_
 
 1. In Annex, open **My models** and choose **Get a key for Oriel**.
-2. In Oriel, type `/annex` in the message box, choose it, and paste the key.
+2. On the computer that runs Oriel, run `annex network link` in a terminal and paste the key.
 
 Your chats can then use Annex's sandbox, desktop and tools. Oriel shows you what it will send and asks every time. Linking doesn't put your model on Annex: the connector does that.
 

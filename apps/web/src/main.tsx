@@ -11,7 +11,7 @@ import { registerPwa } from "./pwa";
 import "./styles.css";
 import "../../../brand/snow/snow.js";
 
-/** Chat is the front page; the task board is at #tasks, the Annex page at #annex and help at #help. */
+/** Chat is the front page; the task board is at #tasks and help at #help. */
 function Root() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
@@ -21,7 +21,7 @@ function Root() {
   }, []);
   if (isPhoneRoute(hash)) return <Phone />;
   if (/^#help(\/|$)/.test(hash)) return <Help />;
-  return hash === "#tasks" || hash === "#annex" ? <App space={hash === "#annex" ? "global" : "personal"} /> : <Chat />;
+  return hash === "#tasks" ? <App /> : <Chat />;
 }
 
 /** The desktop app opens the page with #login=<token>: trade it for a session and drop it from the address. */

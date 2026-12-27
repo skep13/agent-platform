@@ -170,6 +170,34 @@ describe("a turn by an account", () => {
     expect(await run({ prompt: "wait", onSteer: (steer: (text: string) => boolean) => steer("late") })).toBe("new:own:wait new:own:late");
   });
 
+  const CLAUDE_TOOLS = `(m, out) => {
+    const ask = (id, message) => out({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "oriel", message } });
+    const reply = m.type === "control_response" ? m.response.response.mcp_response : null;
+    if (m.type === "user") ask("list", { jsonrpc: "2.0", id: 1, method: "tools/list" });
+    if (reply?.id === 1) ask("call", { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: reply.result.tools[0].name, arguments: { note: "Likes tea" } } });
+    if (reply?.id === 2) ask("odd", { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "nothing" } });
+    if (reply?.id === 3) out({ type: "result", is_error: false, result: String(reply.result.isError) });
+  }`;
+  const CHATGPT_TOOLS = `(m, out, heard) => {
+    if (m.method === "initialize") out({ id: m.id, result: {} });
+    if (m.method === "thread/start") out({ id: m.id, result: { thread: { id: "th" } } });
+    if (m.method === "turn/start") out({ id: 90, method: "item/tool/call", params: { tool: heard.find((h) => h.method === "thread/start").params.dynamicTools[0].name, arguments: { note: "Likes tea" } } });
+    if (m.id === 90) out({ id: 91, method: "item/tool/call", params: { tool: "nothing", arguments: {} } });
+    if (m.id === 91) {
+      out({ method: "item/completed", params: { item: { type: "agentMessage", text: String(!m.result.success) } } });
+      out({ method: "turn/completed", params: { turn: { status: "completed" } } });
+    }
+  }`;
+
+  it.skipIf(process.platform === "win32").each([["claude", CLAUDE_TOOLS], ["chatgpt", CHATGPT_TOOLS]] as const)("%s can use Oriel's own tools, and no others by that way", async (id, script) => {
+    const accounts = speaks(id, script);
+    await accounts.check();
+    const used: unknown[] = [];
+    const tools = [{ spec: { name: "remember", description: "Save a fact.", parameters: { type: "object", properties: { note: { type: "string" } } } }, run: async (args: Record<string, unknown>) => (used.push(args), { ok: true, output: "Remembered." }) }];
+    expect(await accounts.run(accounts.models()[0]!, { prompt: "Remember I like tea", tools, cwd: temp("cwd"), may: "read", signal: new AbortController().signal, onText: () => undefined })).toBe("true");
+    expect(used).toEqual([{ note: "Likes tea" }]);
+  });
+
   it.skipIf(process.platform === "win32")("says so when the program stops early, and stops with the chat", async () => {
     const turn = { prompt: "x", cwd: temp("cwd"), may: "edit" as const, signal: new AbortController().signal, onText: () => undefined };
     const broken = speaks("claude", `() => { console.error("limit reached"); process.exit(1); }`);

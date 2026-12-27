@@ -19,17 +19,15 @@ export function Help() {
     void (async () => {
       try {
         setEntries((await api.guide()).entries);
-        const [info, models, chats, annex] = await Promise.all([
+        const [info, models, chats] = await Promise.all([
           api.info(),
           api.models(),
           fetch("/api/chats").then((r) => (r.ok ? (r.json() as Promise<{ chats: unknown[] }>) : null)).catch(() => null),
-          api.annex().catch(() => null),
         ]);
         setSteps([
           { title: "Get a model online", done: models.models.some((m) => m.online), entry: "oriel-says-no-model-is-online" },
           { title: "Choose a folder to work in", done: info.chat !== false, entry: "how-do-i-let-oriel-work-on-my-files" },
           { title: "Have your first chat", done: !!chats?.chats.length, entry: "what-can-i-type-in-a-chat", href: "#", action: "Start one" },
-          { title: "Link Annex, if you use it", done: !!annex?.linked, entry: "how-do-i-link-oriel-to-annex", href: "#annex", action: "Link it" },
         ]);
       } catch (e) {
         setError((e as Error).message);

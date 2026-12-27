@@ -12,6 +12,8 @@ export interface Summary {
   branch: string;
   model: string | null;
   mode: "plan" | "build";
+  /** It can leave Read only. */
+  canAct?: boolean;
   /** It works by itself. */
   auto?: boolean;
   status: "idle" | "running" | "waiting";

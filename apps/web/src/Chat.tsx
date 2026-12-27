@@ -3,12 +3,13 @@ import { Face, Mark, useLook } from "./look";
 import { LookPanel } from "./look-panel";
 import { ModelMenu } from "./model-menu";
 import { AccountsPanel } from "./accounts-panel";
-import { keptWay, ModeMenu, wayOf, type Way } from "./mode-menu";
+import { keepWay, keptWay, ModeMenu, wayOf, type Way } from "./mode-menu";
 import { ModelsPanel } from "./models-panel";
 import { FolderPicker, PlaceMenu, recentFolders, rememberFolder } from "./place";
 import { UpdatesPanel } from "./updates-panel";
 import { initialOf, YouPanel } from "./you-panel";
 import { Settings, SETTINGS_PANELS, type SettingsPanel } from "./settings-panel";
+import { InsidePanel } from "./inside-panel";
 import { groupsOf, sideOf, type Side } from "./sides";
 import { blocksOf, doingNow, Steps } from "./steps";
 import { Icon } from "./tool-look";
@@ -25,7 +26,7 @@ import { notify } from "./notify";
 import "./chat.css";
 
 type Panel = SettingsPanel | "settings" | "files" | "folder" | "changes" | "preview" | null;
-const TITLES = { settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", accounts: "Accounts", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
+const TITLES = { settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", accounts: "Accounts", memory: "Memory", skills: "Skills", store: "Skills store", inside: "Everything it uses", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
 const LIST_MS = 15_000;
 const AWAY_MS = 10_000;
 const pairingFailed = () => sessionStorage.getItem("pairing") === "failed";
@@ -34,6 +35,8 @@ interface Command {
   hint: string;
   /** Only does something where there is a copy to change: in Code, or a shared folder that is a repository. */
   changes?: true;
+  /** Changes how much it may do. */
+  acts?: true;
   run: (arg: string) => void | Promise<void>;
 }
 
@@ -109,7 +112,7 @@ export function Chat() {
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
-  const [newWay, setNewWay] = useState<Way>(keptWay);
+  const [ways, setWays] = useState(() => ({ chat: keptWay("chat"), code: keptWay("code") }));
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState(false);
   const [palette, setPalette] = useState<string | null>(null);
@@ -317,14 +320,16 @@ export function Chat() {
   };
 
   const start = async (repo?: string) => {
+    const newWay = ways[side];
     const made = await call<Summary>("/api/chats", { ...(repo ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
     let refused = "";
-    if (made.branch && newWay !== "build")
-      await call(`/api/chats/${made.id}/mode`, { mode: newWay }).catch((e) => {
+    if (made.canAct && newWay !== wayOf(made))
+      await call(`/api/chats/${made.id}/mode`, { mode: newWay }).catch(async (e) => {
         // Only the owner may use Auto. Allow asks more, so it is safe to go on with. Read only is never skipped.
         if (newWay !== "auto") throw e;
-        localStorage.setItem("way", "build");
-        setNewWay("build");
+        keepWay(side, "build");
+        setWays({ ...ways, [side]: "build" });
+        await call(`/api/chats/${made.id}/mode`, { mode: "build" });
         refused = `This session is in Allow: ${e instanceof Error ? e.message : String(e)}`;
       });
     await refresh();
@@ -385,8 +390,8 @@ export function Chat() {
   };
 
   const setWay = (way: Way) => {
-    localStorage.setItem("way", way);
-    setNewWay(way);
+    keepWay(side, way);
+    setWays({ ...ways, [side]: way });
     if (open) void act("mode", { mode: way });
   };
 
@@ -402,10 +407,10 @@ export function Chat() {
   const all: Command[] = [
     { name: "new", hint: "Start a new chat", run: blank },
     { name: "code", hint: "New session on the project", run: () => start(chosen || undefined).then(() => undefined, fail) },
-    { name: "plan", changes: true, hint: "Read only: no edits or commands", run: () => setWay("plan") },
-    { name: "allow", changes: true, hint: "You approve each step that matters", run: () => setWay("build") },
-    { name: "build", changes: true, hint: "The same as /allow", run: () => setWay("build") },
-    { name: "auto", changes: true, hint: "Works alone for as long as it needs", run: () => setWay("auto") },
+    { name: "plan", acts: true, hint: "Read only: no edits or commands", run: () => setWay("plan") },
+    { name: "allow", acts: true, hint: "You approve each step that matters", run: () => setWay("build") },
+    { name: "build", acts: true, hint: "The same as /allow", run: () => setWay("build") },
+    { name: "auto", acts: true, hint: "Works alone for as long as it needs", run: () => setWay("auto") },
     { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
     { name: "folder", hint: "Open a folder to work in", run: browse },
     { name: "files", hint: "Show shared files", run: () => setPanel("files") },
@@ -426,8 +431,8 @@ export function Chat() {
     { name: "secrets", hint: "Keys the agent can use but never see", run: () => setPanel("secrets") },
     { name: "telegram", hint: "Message the agent from your phone", run: () => setPanel("telegram") },
     { name: "discord", hint: "Approvals and results on Discord", run: () => setPanel("discord") },
+    { name: "uses", hint: "What each chat is told, projects, connectors and keys", run: () => setPanel("inside") },
     { name: "store", hint: "More how-tos to add", run: () => setPanel("store") },
-    { name: "annex", hint: "The shared network of models", run: () => void (location.hash = "annex") },
     { name: "phone", hint: "Approvals and tasks, laid out for a phone", run: () => void (location.hash = "phone") },
     { name: "pair", hint: "Use it from your phone", run: () => setPanel("phone") },
     { name: "accounts", hint: "Claude, ChatGPT and GitHub", run: () => setPanel("accounts") },
@@ -440,7 +445,9 @@ export function Chat() {
   ];
 
   const canChange = open ? open.branch !== "" : side === "code";
-  const commands = all.filter((c) => canChange || !c.changes);
+  const needsProject = side === "code" && !open && !chosen;
+  const canAct = open ? open.canAct : !needsProject;
+  const commands = all.filter((c) => (canChange || !c.changes) && (canAct || !c.acts));
 
   const run = (c: Command, arg = "") => {
     setText("");
@@ -558,7 +565,6 @@ export function Chat() {
   /** Work under way on the side that is not shown, so it isn't missed. */
   const busyElsewhere = chats.some((c) => c.status !== "idle" && sideOf(c.repo, folder) !== side);
   /** Code needs a project before anything can be asked. */
-  const needsProject = side === "code" && !open && !chosen;
 
   if (signedOut)
     return (
@@ -645,7 +651,7 @@ export function Chat() {
           <button className="menu-button" onClick={() => setMenu(!menu)} aria-label="Chats">☰</button>
           <div className="head-title">
             <strong>{open?.title ?? (side === "code" ? "New session" : "New chat")}</strong>
-            {open && <small>{folderName(open.repo)}{open.branch ? ` · ${open.branch}` : " · read only"}</small>}
+            {open && <small>{folderName(open.repo)}{open.branch ? ` · ${open.branch}` : open.mode === "plan" ? " · read only" : ""}</small>}
           </div>
           {open && previews.length > 0 && panel !== "preview" && (
             <button className="chip" onClick={() => setPanel("preview")}>Preview{previews.length > 1 ? ` · ${previews.length}` : ""}</button>
@@ -773,7 +779,7 @@ export function Chat() {
                 </label>
                 {side === "code" && <PlaceMenu place={at} repos={repos} folders={folders} canOpen={canOpen} disabled={busy || needsSetup} pick={workIn} browse={browse} />}
                 <ModelMenu models={online} current={current} pct={open?.contextPct} automatic={!open} disabled={busy} pick={(id) => void setModel(id)} manage={() => setPanel("models")} />
-                {(open ? open.branch !== "" : side === "code" && !needsProject) && <ModeMenu way={open ? wayOf(open) : newWay} disabled={busy} pick={setWay} />}
+                {(open ? open.canAct : !needsProject) && <ModeMenu way={open ? wayOf(open) : ways[side]} disabled={busy} pick={setWay} />}
                 <span className="spacer" />
                 {busy && text.trim() && (
                   <button className="send" onClick={() => void send()} aria-label="Send while it works">↑</button>
@@ -804,6 +810,7 @@ export function Chat() {
           {panel === "memory" && <Memory fail={fail} />}
           {panel === "skills" && <Skills fail={fail} use={(name) => (setText(`Use the ${name} skill. `), setPanel(null), input.current?.focus())} />}
           {panel === "store" && <SkillsStore fail={fail} />}
+          {panel === "inside" && <InsidePanel open={setPanel} fail={fail} />}
           {panel === "schedules" && <Schedules fail={fail} show={(id) => (setPanel(null), void refresh().then(() => show(id)).catch(fail))} />}
           {panel === "runs" && <RunsView skin="desktop" fail={fail} />}
           {panel === "watchers" && <WatchersView skin="desktop" fail={fail} />}

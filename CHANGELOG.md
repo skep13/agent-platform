@@ -5,6 +5,15 @@ change between versions. Newest first.
 
 ## Unreleased
 
+### Oriel
+
+- **No Annex in the app.** The page, the switch and the `/annex` command are gone from Oriel, and Help is about Oriel only. Linking the two is now
+  a terminal command: `annex network link`. `annex network` lists fixes made in Annex for your computer and starts them.
+- **Claude and ChatGPT know what Oriel knows.** A chat with either account now has your notes and skills, can remember and forget, search earlier
+  chats, set up jobs and use Oriel's connectors, like any other model.
+- **Everything it uses, in the app.** **Settings**, **Everything it uses** shows word for word what each chat starts with, the instructions of each
+  project, model servers, connectors, machines and which keys are saved. Keys show by name only.
+
 ## 0.2.0 · 2026-12-27
 
 ### Oriel

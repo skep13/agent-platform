@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { findAnswers, parseGuide } from "../src/guide.js";
 import { GUIDE } from "../src/guide-text.js";
-import { guideTool } from "../src/guide-tool.js";
+import { Hono } from "hono";
+import { guideRoutes, guideTool } from "../src/guide-tool.js";
+import type { Env } from "../src/server.js";
 import { READ_ONLY } from "../src/tools-extra.js";
 import type { ToolContext } from "../src/tools.js";
 
@@ -9,6 +11,15 @@ const entries = parseGuide(GUIDE);
 const best = (q: string) => findAnswers(entries, q)[0]?.id;
 
 describe("the guide", () => {
+  it("is about Oriel in the app, and the agent can still look up Annex", async () => {
+    const app = new Hono<Env>();
+    guideRoutes()(app);
+    const { entries: shown } = (await (await app.request("/api/guide")).json()) as { entries: { id: string; title: string }[] };
+    expect(shown.length).toBeGreaterThan(10);
+    expect(shown.map((e) => e.title).join(" ")).not.toContain("Annex");
+    expect((await guideTool().run({ question: "link oriel to annex" }, {} as ToolContext)).output).toContain("annex network link");
+  });
+
   it("has a topic, a title and an answer for every entry, and no two share an address", () => {
     expect(entries.length).toBeGreaterThan(20);
     for (const e of entries) expect([e.id, e.topic, e.title, e.body].every(Boolean), e.title).toBe(true);
