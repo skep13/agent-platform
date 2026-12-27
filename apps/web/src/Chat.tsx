@@ -767,7 +767,7 @@ export function Chat() {
                 <pre>{ask.command}</pre>
                 <p className="dim">{ask.reason}</p>
                 <button className="primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
-                {!/^(schedule |annex:|start chat:|watch https:)/.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
+                {!/^(schedule |annex:|start chat:|watch https:|computer:)/.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
                 <button className="tc-danger" onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>Deny</button>
               </div>
             )}

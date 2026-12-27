@@ -39,7 +39,7 @@ export function ComputerPanel({ name, fail }: { name: string; fail: (e: unknown)
       </p>
       <form className="computer-form" onSubmit={(e) => (e.preventDefault(), void check())}>
         <label>
-          Its address, as you would type it after <code>ssh</code>
+          <span>Its address, as you would type it after <code>ssh</code></span>
           <input className="field" value={host} onChange={(e) => setHost(e.target.value)} placeholder="agent@192.0.2.10" spellCheck={false} autoCapitalize="off" />
         </label>
         <div className="actions">
