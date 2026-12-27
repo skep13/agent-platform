@@ -10,6 +10,7 @@ import { EFFORTS, Registry } from "../../packages/core/src/registry.js";
 import { setSecondLook } from "../../packages/core/src/second-look.js";
 import { SessionStore } from "../../packages/core/src/sessions.js";
 import { failedChecks, writeProject } from "./check.mjs";
+import { hard } from "./hard.mjs";
 import { heldOut } from "./held-out.mjs";
 import { tasks } from "./tasks.mjs";
 
@@ -49,7 +50,7 @@ const counting: TurnFn = async (req) => {
 
 const totals = { solved: 0, passed: 0, checks: 0, ran: 0, errors: 0, seconds: 0 };
 for (let round = 1; round <= times; round++) {
-  for (const task of (process.argv.includes("--held-out") ? heldOut : tasks).filter((t) => !only.length || only.includes(t.id))) {
+  for (const task of (process.argv.includes("--hard") ? hard : process.argv.includes("--held-out") ? heldOut : tasks).filter((t) => !only.length || only.includes(t.id))) {
     const repo = writeProject(task);
     const home = mkdtempSync(join(tmpdir(), "oriel-bench-home-"));
     if (process.argv.includes("--second-look")) setSecondLook(home, true);

@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { hard } from "./hard.mjs";
 import { heldOut } from "./held-out.mjs";
 import { tasks } from "./tasks.mjs";
 
@@ -47,7 +48,7 @@ export function applySolution(task, dir) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   let bad = 0;
-  for (const task of [...tasks, ...heldOut]) {
+  for (const task of [...tasks, ...heldOut, ...hard]) {
     const dir = writeProject(task);
     const before = failedChecks(task, dir);
     applySolution(task, dir);
