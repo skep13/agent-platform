@@ -302,6 +302,19 @@ Yes. In **Code**, a chat can split a large job and start up to three side chats,
 
 On a wide window you can keep two chats open: point at one in the list and choose **Show beside this one**.
 
+### Can Oriel have a computer of its own?
+Also: virtual machine vm desktop screen mouse click programs apps remote control take over
+
+Yes, if you give it one. It can then use programs with windows: it sees the screen, clicks and types. Your own computer's screen is never used.
+
+1. Make a virtual machine with Linux and a desktop on Xorg, such as Debian with Xfce. Use one with nothing on it you would miss.
+2. Sign a user in on its screen, and install two programs there: `sudo apt install xdotool imagemagick`.
+3. Make sure `ssh` reaches it from the computer Oriel runs on without typing a password.
+4. In Oriel, open **Settings**, **Its own computer**, type the address and press **Check**. You should see its screen.
+5. Turn on **may use it**.
+
+It needs a model that can see pictures: Claude, ChatGPT, or one of your own marked `vision: true` in `config.yaml`. The screen shows above the message box while it works. Press **Take over** to use it yourself, such as to sign in, and **Hand back** when you are done. In **Allow** it asks once for each message. In **Auto** it doesn't ask, so be careful what is signed in there. What the screen shows goes to the model you chose.
+
 ### How do I let Oriel work on my files?
 Also: folder workspace code repository git edit project changes apply diff undo
 

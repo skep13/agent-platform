@@ -1919,6 +1919,20 @@ run, then every five minutes, until it is merged or closed or seven days have pa
 a turn with the chat's own permissions, once for each commit and three times in a row at most. It never merges by itself. A chat the owner
 stopped only says what failed. Owner token only.
 
+## The agent's own computer
+
+Owner token only. Off until the owner sets it. Saved in `computer.json` in Oriel's folder; it holds the address and nothing secret.
+
+- `GET /api/computer`, `POST /api/computer` `{ "host"?, "isOn"? }`. `host` is what follows `ssh`: a name from `~/.ssh/config` or `user@address`.
+- `POST /api/computer/check` looks once: `{ "picture" (JPEG, base64), "width", "height" }`, or `409` with what is missing.
+- `GET /api/chats/:id/computer`, and `/live`, an event stream of `size` and `frame`.
+- `POST /api/chats/:id/computer/take`, `/input` and `/done`: the owner's own hands. The agent waits in between. Positions are in the picture.
+
+The agent gets `computer_look`, `computer_act` and `computer_ask_owner` in the owner's own chats, with a model marked `vision: true` or the owner's
+Claude or ChatGPT account. Never in a chat a named token touched, a scheduled job or a phone chat. One chat uses it at a time. Read only
+looks, Allow asks once for each message, and Auto doesn't ask. What the screen shows is given to the model as data. The far side needs `xdotool`,
+ImageMagick and a user signed in on Xorg. Commands there go through `run_command` and `ssh`, with that tool's own questions.
+
 ## Training runs and experiments
 
 Owner token only: a named token gets `403` on every route here. A run is

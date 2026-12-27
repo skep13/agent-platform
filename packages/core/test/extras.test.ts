@@ -314,6 +314,7 @@ describe("review fixes", () => {
     expect(approvalKey('srv:tool {"a":1}')).toBe('srv:tool {"a":1}');
     const { rememberable } = await import("../src/chat.js");
     expect(rememberable("schedule Backup")).toBe(false);
+    expect(rememberable("computer:agent@vm")).toBe(false);
     expect(rememberable("schedule Backup web *")).toBe(false);
     expect(rememberable("uname -s")).toBe(true);
   });

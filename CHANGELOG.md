@@ -21,6 +21,9 @@ change between versions. Newest first.
 - **Pull requests are followed.** The button above a chat shows how the checks of its pull request do. With **Fix failed checks** on, the chat looks
   into a failure by itself, up to three times in a row, with what it may do anyway. It never merges by itself. In Auto this is on for a pull
   request the chat opens. `/watch` and a link follows any other.
+- **A computer of its own, if you give it one.** **Settings**, **Its own computer**: a Linux machine, usually a virtual one, whose screen the agent
+  can see and use, with a model that can see pictures. You watch beside the chat and can take over, such as to sign in. It goes over your own ssh,
+  so there is no port to open and no password to save. It is off until you turn it on.
 - **Chat reads a folder's readme** before it works on the files, and puts a file you name without a folder in the top one.
 - **Auto stops less.** Its safety check no longer asks you when its own answer was only hard to read, and lets a program you asked for have the setting it needs.
 - **Quicker answers with ChatGPT's Astra models in Code.** Automatic uses Medium thinking there, which solved as much as High in half the time.

@@ -158,9 +158,9 @@ export function chatSystemPrompt(mode: "plan" | "build", root: string, instructi
 }
 
 /** What an "always" answer remembers. A program name for ordinary commands; the whole command for fetch, git and MCP, where the target matters. */
-/** Requests that are asked every time, whatever was answered before: setting up a job that runs by itself. */
+/** Requests that are asked every time, whatever was answered before: setting up a job that runs by itself, or using the screen of its own computer. */
 export function rememberable(command: string): boolean {
-  return !/^schedule\s/.test(command.trim());
+  return !/^(schedule\s|computer:)/.test(command.trim());
 }
 
 export function approvalKey(command: string): string {
