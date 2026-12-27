@@ -87,7 +87,7 @@ export interface CheckReport {
 }
 
 const NOT_CODE = new Set([".md", ".mdx", ".txt", ".rst", ".adoc", ".csv", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"]);
-const isCode = (path: string): boolean => !NOT_CODE.has(extname(path).toLowerCase());
+export const isCodeFile = (path: string): boolean => !NOT_CODE.has(extname(path).toLowerCase());
 
 const CHECK_SCRIPTS = ["check", "test", "typecheck", "lint", "build"];
 const CHECK_PROGRAMS = new Set(["pytest", "unittest", "vitest", "jest", "mocha", "tsc", "eslint", "ruff", "mypy", "phpunit", "rspec", "ctest", "tox", "nox"]);
@@ -186,7 +186,7 @@ export class CheckWatch {
 
   note(tool: string, args: Record<string, unknown>, ok: boolean): void {
     if (tool === "write_file" || tool === "edit_file") {
-      if (!ok || !isCode(String(args.path ?? ""))) return;
+      if (!ok || !isCodeFile(String(args.path ?? ""))) return;
       this.changed = true;
       this.last = undefined;
       this.forget();
@@ -208,8 +208,12 @@ export class CheckWatch {
 
   /** Null when no code was changed: there is nothing to check. */
   report(): CheckReport | null {
-    if (!this.changed) return null;
-    if (!this.last) return { state: "not_run" };
+    return this.changed ? (this.ran() ?? { state: "not_run" }) : null;
+  }
+
+  /** The last check that ran and whether it still counts, also when this run changed no code. Null when none ran. */
+  ran(): CheckReport | null {
+    if (!this.last) return null;
     if (this.after) return { state: "unknown", command: this.last.command, was: this.last.ok ? "passed" : "failed", after: this.after };
     const [failed] = this.failing;
     return failed === undefined ? { state: "passed", command: this.last.command } : { state: "failed", command: failed };

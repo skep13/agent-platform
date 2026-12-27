@@ -5,6 +5,13 @@ change between versions. Newest first.
 
 ## Unreleased
 
+### Oriel
+
+- **Proof before you apply.** Oriel keeps which test or check passed together with the exact files it ran on, and shows it next to
+  **Apply**. If the files changed since, if the check failed or never ran, if tests that were already there were changed, or if
+  your own branch has moved on, it says so and asks first. An undo brings back the proof of the version it returns to. What was
+  checked is also written into the merge commit. This is for chats that edit a project; jobs show their last check in the result, as before.
+
 ### Annex
 
 - **You don't need a model of your own while Annex is being tested.** Create an account and start a project, and members' models do the work.

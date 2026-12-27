@@ -46,6 +46,8 @@ Oriel is pre-1.0 and changing fast: expect breaking changes to config, the HTTP 
   and history, step-by-step tool output, slash commands, a models panel, a
   changes panel and a shared-files panel. Chats that edit code work in their
   own git worktree, and nothing reaches your repository until you apply it.
+  Next to **Apply** it says which check passed on exactly those files, and it
+  asks first when that is not so (see [RATIONALE.md](RATIONALE.md#the-clear-reason-to-pick-oriel)).
   Files dropped on the page go to a shared folder: `ANNEX_DROP_DIR` if
   set, else `/Users/Shared/annex/work` (made by `annex install --system` on
   macOS) or `/Users/Shared/agent-work` when one exists, else `~/annex-files`.

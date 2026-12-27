@@ -5,6 +5,7 @@ import { replaceFile } from "./replace-file.js";
 import type { TodoItem } from "./tools-extra.js";
 import type { DataLevel, ProviderRule } from "./data-policy.js";
 import type { OwnerTurn } from "./handoff.js";
+import type { CheckRecord } from "./proof.js";
 import { previewsFolder, PreviewStore } from "./previews.js";
 
 /** A chat the owner can come back to: the conversation, where its working copy was, and the model in use. */
@@ -37,6 +38,8 @@ export interface SavedSession {
   ownerTurns?: OwnerTurn[];
   /** Pages the chat read with web_fetch, for a report's sources. */
   fetched?: string[];
+  /** Checks that ran in the working copy, each with the files it ran on. */
+  checked?: CheckRecord[];
 }
 
 const KEEP_DAYS = 60;

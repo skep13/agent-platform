@@ -7,6 +7,7 @@ import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.
 import { runAgent } from "./agent.js";
 import { exploreTool } from "./explore.js";
 import { describeChecks } from "./harness.js";
+import { applyMessage, noteChecks, proofOf, type CheckRecord, type Proof } from "./proof.js";
 import { DEFAULT_CONFIG, loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
 import { loadInstructions, repoOverview } from "./instructions.js";
@@ -18,7 +19,7 @@ import { guideTool } from "./guide-tool.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
 import { profileFor } from "./profiles.js";
 import { discoverProviders, ProviderBook } from "./providers.js";
-import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, newChatCopyId, removeSandbox, reopenSandbox, repoRoot, resetSandbox, type Sandbox } from "./sandbox.js";
+import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, newChatCopyId, removeSandbox, reopenSandbox, repoRoot, resetSandbox, treeOf, type Sandbox } from "./sandbox.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { keepStoredSecretsFromCommands } from "./known-stores.js";
 import { clip, resolveInside, type Tool } from "./tools.js";
@@ -295,6 +296,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   }
   let base = resumedWorkingCopy && saved ? saved.base : await headSha(sandbox);
   let checkpoints: string[] = resumedWorkingCopy && saved ? saved.checkpoints : [];
+  let checked: CheckRecord[] = resumedWorkingCopy ? (saved?.checked ?? []) : [];
 
   // ---- tools and session state
   let todos: TodoItem[] = [];
@@ -327,6 +329,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         branch: sandbox.branch,
         base,
         checkpoints,
+        ...(checked.length ? { checked } : {}),
         provider: choice?.provider.id,
         model: choice?.model,
         mode,
@@ -409,16 +412,23 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     if (d.files.length) io.line(`changed: ${d.files.join(", ")}`);
   };
 
+  const showProof = async (): Promise<Proof | null> => {
+    const proof = await proofOf(sandbox, base, checked);
+    if (proof) io.line(proof.lines.join("\n"));
+    return proof;
+  };
+
   const finish = async (): Promise<void> => {
     const d = await diffSandbox(sandbox, undefined, base);
     if (!d.files.length && checkpoints.length === 0) {
       await removeSandbox(sandbox);
       return;
     }
+    const proof = await showProof();
     const a = ((await readAnswer(`You have changes on ${sandbox.branch}. [a]pply to your repository, [k]eep the branch, [x] discard: `)) ?? "k").trim().toLowerCase();
     if (a.startsWith("a")) {
       try {
-        const r = await applySandbox(sandbox, "Annex chat session");
+        const r = await applySandbox(sandbox, applyMessage(proof));
         io.line(r.merged ? "Applied." : "Nothing to apply.");
       } catch (e) {
         io.line(`${e instanceof Error ? e.message : String(e)}\nKept ${sandbox.branch} in ${sandbox.path}.`);
@@ -496,6 +506,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       if (result.checks) io.line(describeChecks(result.checks));
       if (mode === "build") {
         const changed = await checkpoint(raw);
+        if (result.ran) checked = noteChecks(checked, await treeOf(sandbox), result.ran);
         if (changed) await showChanges();
       }
       if (io.banner && choice) {
@@ -611,11 +622,17 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       case "apply": {
         await checkpoint("before apply");
         try {
-          const r = await applySandbox(sandbox, "Annex chat session");
+          const proof = await showProof();
+          if (proof?.ask && !/^y(es)?$/i.test(((await readAnswer("Apply anyway? [y]es, [n]o: ")) ?? "n").trim())) {
+            io.line("Not applied. The changes are kept.");
+            return "ok";
+          }
+          const r = await applySandbox(sandbox, applyMessage(proof));
           io.line(r.merged ? "Applied to your repository." : "Nothing to apply.");
           sandbox = await newSandbox();
           base = await headSha(sandbox);
           checkpoints = [];
+          checked = [];
         } catch (e) {
           io.line(e instanceof Error ? e.message : String(e));
         }
@@ -626,6 +643,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         sandbox = await newSandbox();
         base = await headSha(sandbox);
         checkpoints = [];
+        checked = [];
         io.line("Discarded. Fresh working copy.");
         return "ok";
       }

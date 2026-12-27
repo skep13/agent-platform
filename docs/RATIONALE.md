@@ -68,6 +68,39 @@ one pool, chosen by measured skill, with one model reviewing another, in a
 view you can watch and approve from any device.** That is the reason to build this rather than
 use one of them.
 
+### The clear reason to pick Oriel
+
+**An agent saying "done, it works" is not proof. Oriel shows you the proof before anything reaches your project.**
+
+When a chat changes code, all of this is on from the start, with any model:
+
+1. The work is done in a copy. Your own files change only when you apply.
+2. Oriel itself records which test or check ran and whether it passed. The model's word is not used.
+3. The result is tied to the exact files it ran on. Change one and the proof is gone.
+4. Next to **Apply** it says what is proven. It asks first if a check failed or never ran, if tests that were already there or the
+   command that runs them were changed, or if your branch has moved on since.
+5. What was checked is written into the merge commit.
+
+What the two closest agents do, from their own documentation on 27 December 2026. Both change quickly, so check again before quoting this:
+
+| | Oriel | Hermes Agent | OpenClaw |
+|---|---|---|---|
+| Works in a copy of your repository | Always | [With `-w`](https://hermes-agent.nousresearch.com/docs/user-guide/git-worktrees) | [Always for projects it cloned; a choice for your own folders](https://docs.openclaw.ai/concepts/managed-worktrees) |
+| Wants a check after a code change | On | [`verify_on_stop`, off by default](https://hermes-agent.nousresearch.com/docs/user-guide/configuration) | [One reminder, in local, subagent and background runs](https://docs.openclaw.ai/concepts/agent-loop) |
+| Undo | On | [Checkpoints, off by default](https://hermes-agent.nousresearch.com/docs/user-guide/checkpoints-and-rollback) | Worktrees are saved before they are removed |
+| Ties the result to the exact files, and asks when you apply | Yes | Not found in its docs | Not found in its docs |
+
+Hermes can be stricter than Oriel in one way: its goals can have a gate, a command that must pass, with test files frozen so the agent
+can't edit them. You set that up for each goal.
+
+What the proof does not say: that the tests are good, that the code does what you meant, or that a check outside the project would
+pass. It covers chats in a git repository. Jobs show their last check in the result and are reviewed by a second model, but
+applying one does not ask yet.
+
+If you want the most chat apps, the most ready-made skills or voice, Hermes and OpenClaw are the better choice.
+
+### Where the others are ahead
+
 Where the alternatives are ahead today, and will stay ahead for a while:
 maturity, number of integrations, documentation, and community size. The
 plan is to borrow their best ideas (the gateway pattern, self-written skills,

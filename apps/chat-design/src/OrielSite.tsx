@@ -45,6 +45,13 @@ const relay: [string, string, string][] = [
   ["You", "Decide", "Approve it, ask for a change or throw it away. Your project stays as it was until you apply the work."],
 ];
 
+/* Word for word what the core says beside Apply (packages/core/src/proof.ts). */
+const proofs: [string, string, string[]][] = [
+  ["Proven", "Applies straight away", ["Checked: npm test passed on exactly these files."]],
+  ["Not proven", "Asks you first", ["Not checked: no test or check has run on these files as they are now."]],
+  ["Worth a look", "Asks you first", ["Checked: npm test passed on exactly these files.", "Look at these yourself: it changed what the checks test (test/retry.test.js)."]],
+];
+
 const tiers: [string, string][] = [
   ["Read only", "Reads the files in its folder. Changes nothing."],
   ["Edit", "Also edits, in its own copy of your repository."],
@@ -81,7 +88,7 @@ export function PersonalSite() {
         home="personal-site"
         mark={<PersonalMark className="size-6" />}
         name={PERSONAL}
-        links={[["How it works", "how"], ["Control", "control"], ["Models", "models"], ["Status", "status"], ["Docs", DOCS]]}
+        links={[["Proof", "proof"], ["How it works", "how"], ["Control", "control"], ["Models", "models"], ["Status", "status"], ["Docs", DOCS]]}
         cta={<BtnTo primary page="personal-site" section="install">Install</BtnTo>}
       />
 
@@ -90,7 +97,7 @@ export function PersonalSite() {
           <Pill tone="accent">In development, open source</Pill>
           <div className="mt-5"><H1><Words text="Your own AI agent, on your own machines." /></H1></div>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted">
-            Ask it something or hand it a job. {PERSONAL} picks one of your models to do the work and another to check it, then waits for your yes.
+            Ask it something or hand it a job. {PERSONAL} picks one of your models for the work, keeps your own files as they are, and shows you what was really tested before you apply anything.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <BtnTo primary page="personal-site" section="install">Install {PERSONAL}</BtnTo>
@@ -113,7 +120,22 @@ export function PersonalSite() {
         </figure>
       </Section>
 
-      <Section id="how">
+      <Section id="proof">
+          <H2>“Done” is not proof</H2>
+          <p className="mt-5 max-w-2xl text-lead leading-relaxed text-muted">An AI can say its code works when nothing was tested. {PERSONAL} records which check ran and on exactly which files, and shows you before the work reaches your project. If a file changes after the check, the proof is gone.</p>
+          <ul className="mt-10 grid gap-3 lg:grid-cols-3">
+            {proofs.map(([title, then, lines]) => (
+              <li key={title} className="flex flex-col rounded-ui-lg bg-panel p-6">
+                <h3 className="font-head text-2xl font-semibold tracking-tight">{title}</h3>
+                <div className="mt-4 grow space-y-3 font-mono text-small leading-relaxed text-muted">{lines.map((line) => <p key={line} className="break-words">{line}</p>)}</div>
+                <p className="mt-6 font-semibold text-accent-text">{then}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-6 max-w-2xl leading-relaxed text-muted">It is on from the start, with any model, for chats that work on a git repository. What was checked is written into the merge too. Passing tests only show what the tests cover, so the changes are there to read as well.</p>
+      </Section>
+
+      <Section id="how" tint>
           <H2>What happens to a request</H2>
           <ol className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {relay.map(([who, verb, text], i) => (
@@ -127,7 +149,7 @@ export function PersonalSite() {
           <p className="mt-6 max-w-2xl leading-relaxed text-muted">Every step is kept on the task's timeline, with the model that took it. One model can fill more than one role, so {PERSONAL} works with a single model too.</p>
       </Section>
 
-      <Split id="control" title="You set how far it goes" intro="Each level adds to the one before. Going online or publishing, such as pushing a branch, is asked about every time." tint>
+      <Split id="control" title="You set how far it goes" intro="Each level adds to the one before. Going online or publishing, such as pushing a branch, is asked about every time.">
         <dl className="rows">
           {tiers.map(([t, d], i) => (
             <div key={t} className="grid gap-x-6 gap-y-1 py-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
@@ -142,7 +164,7 @@ export function PersonalSite() {
         <p className="mt-6 max-w-xl leading-relaxed text-muted">Jobs that run while you are away use a sandbox on Linux and macOS. Where there is no sandbox, their commands are refused.</p>
       </Split>
 
-      <Split id="models" title="Your models, one file" intro="Local servers, API keys, and your own Claude Code or Codex sign-in for coding. Mark a project local-only and its work never goes to a cloud model.">
+      <Split id="models" title="Your models, one file" intro="Local servers, API keys, and your own Claude Code or Codex sign-in for coding. Mark a project local-only and its work never goes to a cloud model." tint>
         <Commands title="config.yaml" code={config} />
         <h3 className="mt-12 text-lead font-semibold">Ways to use it</h3>
         <dl className="rows mt-4">
@@ -156,7 +178,6 @@ export function PersonalSite() {
         id="install"
         title="Install it"
         intro={<>You need git, Node 22 or newer, and a model server. The command is still called <code className="font-mono text-ui text-fg">annex</code>, {PERSONAL}'s earlier name, and will change later.</>}
-        tint
       >
         <div className="space-y-6">
           <Commands title="1. Get it and build it" code={INSTALL_COMMANDS} />
@@ -168,14 +189,14 @@ export function PersonalSite() {
         </p>
       </Split>
 
-      <Split id="status" title="Where it is now" intro="It is used every day, and still changes fast. Expect breaking changes before 1.0, and keep it away from data you can't afford to lose.">
+      <Split id="status" title="Where it is now" intro="It is used every day, and still changes fast. Expect breaking changes before 1.0, and keep it away from data you can't afford to lose." tint>
         <Status
-          works={["Chat, tasks and coding jobs with review", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Annex's sandbox, tools and desktop from a chat", "Linux, macOS, Windows and Docker"]}
+          works={["Chat, tasks and coding jobs with review", "Proof of what was tested, before you apply a chat's changes", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Annex's sandbox, tools and desktop from a chat", "Linux, macOS, Windows and Docker"]}
           notYet={["A desktop download, ready to open", "The oriel command", "A phone app in the app stores", "Email and calendar"]}
         />
       </Split>
 
-      <Section tint>
+      <Section>
         <div className="grid items-end gap-8 md:grid-cols-[1.4fr_auto]">
           <div>
             <H2>Need more than your own machine?</H2>

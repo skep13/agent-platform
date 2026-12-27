@@ -7,7 +7,7 @@ import { blocksOf, doingNow, Steps } from "./steps";
 import { Icon } from "./tool-look";
 import { Working } from "./working";
 import { api, type Info, type Model } from "./api";
-import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
+import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, Unauthorized, Wordmark, type Ask, type Line, type Proof, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { Secrets } from "./secrets-panel";
@@ -87,6 +87,7 @@ export function Chat() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [changed, setChanged] = useState<string[]>([]);
   const [patch, setPatch] = useState("");
+  const [proof, setProof] = useState<Proof | null>(null);
   const [text, setText] = useState(() => sessionStorage.getItem("draft") ?? ""); // a question carried over from the Help page
   useEffect(() => sessionStorage.removeItem("draft"), []);
   const [notice, setNotice] = useState("");
@@ -157,9 +158,10 @@ export function Chat() {
 
   const loadDiff = useCallback(
     (id: string) =>
-      call<{ files: string[]; patch: string }>(`/api/chats/${id}/diff`).then((d) => {
+      call<{ files: string[]; patch: string; proof?: Proof | null }>(`/api/chats/${id}/diff`).then((d) => {
         setChanged(d.files);
         setPatch(d.patch);
+        setProof(d.proof ?? null);
       }, fail),
     [fail],
   );
@@ -174,6 +176,7 @@ export function Chat() {
     setAsk(null);
     setChanged([]);
     setPatch("");
+    setProof(null);
     setMenu(false);
     stuck.current = true;
     const view = await call<{ chat: Summary; messages: { role: string; text: string; output?: string }[]; since: number; previews?: Preview[] }>(`/api/chats/${id}`);
@@ -244,6 +247,7 @@ export function Chat() {
         if (e.stopReason === "stuck") add({ kind: "note", text: "Stopped because it kept repeating the same step." });
         if (e.stopReason === "max_turns") add({ kind: "note", text: 'Stopped after many steps. Say "continue" to go on.' });
         if (e.checks) add({ kind: "note", text: checkedLine(e.checks), good: e.checks.state === "passed" });
+        void loadDiff(id);
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
       } else if (e.type === "status") patchOpen({ status: e.status });
@@ -278,6 +282,18 @@ export function Chat() {
     input.current?.focus();
   };
 
+  /** Asks the core again first: the proof on the page may be older than the files. */
+  const apply = async () => {
+    if (!open) return setNotice("Start a chat first.");
+    try {
+      const { proof: now } = await call<{ proof?: Proof | null }>(`/api/chats/${open.id}/diff`);
+      if (now?.ask && !confirm(`${now.lines.join("\n")}\n\nApply anyway?`)) return;
+    } catch (e) {
+      return fail(e);
+    }
+    await act("apply", {}, "Applied.");
+  };
+
   const act = async (action: string, body: unknown = {}, said = "") => {
     if (!open) return setNotice("Start a chat first.");
     try {
@@ -306,7 +322,7 @@ export function Chat() {
     { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
     { name: "files", hint: "Show shared files", run: () => setPanel("files") },
     { name: "diff", hint: "Review changes", run: () => setPanel("changes") },
-    { name: "apply", hint: "Merge the changes", run: () => act("apply", {}, "Applied.") },
+    { name: "apply", hint: "Merge the changes", run: apply },
     { name: "undo", hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
     { name: "discard", hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
     { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
@@ -720,10 +736,17 @@ export function Chat() {
             (changed.length ? (
               <>
                 <div className="actions">
-                  <button className="primary" disabled={busy} onClick={() => act("apply", {}, "Applied.")}>Apply</button>
+                  <button className="primary" disabled={busy} onClick={() => void apply()}>Apply</button>
                   <button disabled={busy} onClick={() => act("undo", {}, "Undone.")}>Undo last</button>
                   <button className="tc-danger" disabled={busy} onClick={() => confirm("Throw away this chat's changes?") && void act("discard", {}, "Discarded.")}>Discard</button>
                 </div>
+                {proof && (
+                  <ul className={`proof${proof.ask ? " open" : ""}`}>
+                    {proof.lines.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                )}
                 <ul className="changed">
                   {changed.map((f) => (
                     <li key={f}>{f}</li>

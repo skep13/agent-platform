@@ -37,6 +37,8 @@ export interface AgentResult {
   stopReason: StopReason;
   /** What was really run after the last change to code. Null when no code changed. */
   checks: CheckReport | null;
+  /** The same, also when no code changed: "run the tests" is a check of what was there already. */
+  ran: CheckReport | null;
   /** Why the model stopped answering, for `model_error`. */
   error?: string;
 }
@@ -231,7 +233,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
   const repeats = new RepeatWatch();
   const checks = new CheckWatch();
   const specsSize = Math.ceil(JSON.stringify(tools.map((t) => t.spec)).length / 3.5);
-  const done = (summary: string, stopReason: StopReason, error?: string): AgentResult => ({ messages, summary, turns, steps, stopReason, checks: checks.report(), ...(error === undefined ? {} : { error }) });
+  const done = (summary: string, stopReason: StopReason, error?: string): AgentResult => ({ messages, summary, turns, steps, stopReason, checks: checks.report(), ran: checks.ran(), ...(error === undefined ? {} : { error }) });
   const nudge = (text: string) => messages.push({ role: "user", content: `${HARNESS_MARK} ${text}` });
 
   /** Makes room when the conversation nears the model's context size: old tool output goes first, then older turns are summarised. */

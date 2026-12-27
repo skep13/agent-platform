@@ -336,6 +336,15 @@ async function mergeElsewhere(sandbox: Sandbox, target: string, message: string,
   }
 }
 
+/** Git's hash of every file in the worktree as it is now, new ones included. Equal only when all of them are. */
+export function treeOf(sandbox: Sandbox): Promise<string> {
+  return holdGitIn(sandbox.path, async () => {
+    await refuseRepositoriesAnnexDidNotMake(sandbox);
+    await inSandbox(sandbox, STAGE_CHANGES);
+    return (await inSandbox(sandbox, ["write-tree"])).trim();
+  });
+}
+
 /** The commit the worktree is at. */
 export async function headSha(sandbox: Sandbox, signal?: AbortSignal): Promise<string> {
   return (await inSandbox(sandbox, ["rev-parse", "HEAD"], signal)).trim();

@@ -263,6 +263,14 @@ Also: checked passed failed not run trust verify tests
 
 After Oriel changes code it adds a line saying which check ran last and whether it passed, or that none was run. That line comes from Oriel, not from the model. A project needs a test or check it can run, such as `npm test`, for this to say much.
 
+In a chat you see it again before you apply. The check counts only for the exact files it ran on, so any later change needs a new one. Oriel asks first when:
+
+- the check failed, or none ran on the files as they are now
+- it changed or removed tests that were already there, or the command that runs them
+- your own branch has newer commits, so the two together were never checked
+
+You can still apply. Passing tests only show what the tests cover, so look at the changes too.
+
 ### Why does Oriel keep asking me?
 Also: approval permission allow deny always confirm safe security
 
