@@ -58,9 +58,16 @@ Oriel is pre-1.0 and changing fast: expect breaking changes to config, the HTTP 
   `/chats`. Run it in a folder on the machine that runs the core to work
   there; outside a git repository it is read only.
 - **Memory and skills:** the agent keeps short notes (memory) and how-to
-  files (skills) as plain text you can edit in the web UI. It can propose a
-  skill, but nothing is used until you approve it. It can also search your
-  earlier chats.
+  files (skills) as plain text you can edit in the web UI. Facts about you
+  have a list of their own, and a new note can take the place of older ones.
+  It can propose a skill or a change to one, by itself or when you type
+  `/learn`, but nothing is used until you approve it. It can also search your
+  earlier chats, best match first, and open the place it found. A long chat
+  keeps its beginning after it is summarised.
+- **Second look at code (off by default):** before it says a code change is
+  done, a helper that can only read compares it with what you asked for. What
+  it finds goes back to the agent once. See
+  [HARNESS-COMPARISON.md](HARNESS-COMPARISON.md#a-second-look).
 - **Scheduled jobs:** prompts that run daily, weekly or every 15 minutes or
   more, from the web UI. Each job has an access level: read only, ask first
   (commands outside the allowed list go to you), or full. Jobs that may act

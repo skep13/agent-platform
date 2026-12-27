@@ -75,6 +75,8 @@ export interface AgentOptions<Container = unknown> {
   /** The model's context size in tokens. When the conversation nears it, older turns are summarised. */
   contextTokens?: number;
   onCompact?: (before: number, after: number) => void;
+  /** The messages a summary just took the place of, for a client that keeps the whole conversation. */
+  onForgotten?: (messages: AgentMessage[]) => void;
   temperature?: number;
   container?: Container;
   /** Messages the owner sent while the agent was working. Asked for before every model turn; each is handed over once. */
@@ -87,6 +89,8 @@ export interface AgentOptions<Container = unknown> {
   pinned?: () => string;
   /** Send a model that says it is done back once if it changed code and ran no check. On by default. */
   askForChecks?: boolean;
+  /** Asked once, when the model says it is done and its checks are settled. What it returns is sent back to the model; null ends the work. */
+  secondLook?: (claim: string, checks: CheckReport | null) => Promise<string | null>;
   /** Waits between tries after a passing failure. */
   retryWaitsMs?: number[];
 }
@@ -208,7 +212,7 @@ export function parseArgs(raw: string): { args: Record<string, unknown> } | { er
  */
 export async function runAgent<Container = unknown>(opts: AgentOptions<Container>): Promise<AgentResult> {
   const maxTurns = opts.maxTurns ?? DEFAULT_MAX_TURNS;
-  const deadline = Date.now() + (opts.maxMillis ?? DEFAULT_MAX_MILLIS);
+  let deadline = Date.now() + (opts.maxMillis ?? DEFAULT_MAX_MILLIS);
   const policy = opts.policy ?? DEFAULT_COMMAND_POLICY;
   const commandTimeoutMs = opts.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
   const base = opts.system ?? AGENT_SYSTEM;
@@ -229,6 +233,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
   let contextTokens = opts.contextTokens;
   let nudges = 0;
   let checkNudges = 0;
+  let hasLookedTwice = false;
   let cutParts: string[] = [];
   const repeats = new RepeatWatch();
   const checks = new CheckWatch();
@@ -270,6 +275,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
       const summary = compacted[1]!;
       const lostImages = opts.images?.length && !compacted.some((m) => m.role === "user" && "images" in m && m.images?.length);
       if (lostImages && summary.role === "user") compacted[1] = { ...summary, images: opts.images };
+      opts.onForgotten?.(messages.slice(1, messages.length - (compacted.length - 2)));
       messages.splice(0, messages.length, ...compacted);
     }
     if (compacted || dropped) opts.onCompact?.(before, estimateTokens(messages));
@@ -453,6 +459,20 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
       continue;
     }
     const text = action?.done !== undefined ? action.done.trim() || lastText : [...cutParts, reply.content].join("").trim();
+    if (opts.secondLook && !hasLookedTwice && steps > 0 && turns < maxTurns - 2) {
+      hasLookedTwice = true;
+      const started = Date.now();
+      const found = await opts.secondLook(text, checks.report());
+      if (opts.signal?.aborted) return done(text, "stopped");
+      deadline += Date.now() - started; // the time the look took is not the work's
+      if (found) {
+        checkNudges = 0; // what it fixes now needs a check of its own
+        cutParts = [];
+        startNewReply();
+        nudge(found);
+        continue;
+      }
+    }
     return done(text, "finished");
   }
   return wrapUp("You have used all the steps allowed for this request.", "max_turns");

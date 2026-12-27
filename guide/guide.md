@@ -116,7 +116,7 @@ You choose for each project:
 
 If you make a project private while someone else's model works on it, that model is stopped and its task goes back in line. It can't unread what it was already sent. Links to the project's pages that were shared before stop working for good. If you share it again, copy the new link from the project's page. An update of the network can also end old links: then too, the project's page has the new one.
 
-When another member's model helps, your brief and files are sent to that person's computer. For anything you wouldn't want that, choose Private.
+When another member's model helps, your brief and files are sent to that person's computer, or to the online service that runs their model. For anything you wouldn't want that, choose Private.
 
 ### Why is my project waiting?
 Also: stuck queue slow not starting pending unreviewed review long time
@@ -216,6 +216,15 @@ Also: profile name call me nickname personal preferences style tone about answer
 
 Open **Settings**, then **Your profile**. You can set your name, what it should call you, what you do and how it should answer. It is kept on your computer, and sent with your chats to the model that answers them. For single facts, say "remember that…" in a chat instead.
 
+### What does Oriel remember, and how do I change it?
+Also: memory notes forget wrong old out of date learn skill how-to
+
+Say "remember that…" and it saves a short note. If the note changes an older one, it replaces it. Say "forget…" to remove one. Under **Settings**, then **Memory**, you can read and edit everything: one list is about you, the other is about your work.
+
+It can also search your earlier chats, so you can ask "what did we decide about the printer?".
+
+A skill is a how-to it follows when a task matches. Type `/learn` after something went well and it offers to keep it as a skill, or to improve one you have. Nothing is used until you approve it under **Skills**. All of this is saved on your computer. Notes and skills are sent with a chat to the model that answers it, so with a cloud model they go to that service.
+
 ### How does Oriel update itself?
 Also: upgrade version new release automatic auto github
 
@@ -244,6 +253,7 @@ Type `/` to see every command. The ones you'll use most:
 - `/model` changes the model.
 - `/diff`, `/apply`, `/undo` and `/discard` deal with changes.
 - `/memory`, `/skills` and `/schedule` open those panels.
+- `/learn` offers to keep what you just did as a skill.
 - `/job` hands the work to a job that carries on without you.
 
 Type `@` to point at a file, or drop files on the page.
@@ -270,6 +280,8 @@ In a chat you see it again before you apply. The check counts only for the exact
 - your own branch has newer commits, so the two together were never checked
 
 You can still apply. Passing tests only show what the tests cover, so look at the changes too.
+
+For more care, turn on **Second look at code** in **Settings**. Before Oriel says a change is done, a helper that can only read compares it with what you asked for, and Oriel gets one chance to fix what it finds. It is off at first because it takes longer, and the helper can be wrong too.
 
 ### Why does Oriel keep asking me?
 Also: approval permission allow deny always confirm safe security

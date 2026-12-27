@@ -174,7 +174,10 @@ All under `~/.annex` of the user the core runs as; owner-only API.
 Settings files here are written whole or not at all. One that is damaged is moved to `<name>.unreadable` and named in
 the log, never written over.
 
-- Memory: `memory.md`, added to every chat's prompt; the agent appends with `remember`.
+- Memory: `memory.md` (6,000 characters) and, for facts about the owner, `about-owner.md` (2,000), added to the
+  prompt. `remember` adds a note of at most 300 characters; `replaces` takes out the older notes it makes out of date in
+  the same write, and each must match exactly one note. A list that is nearly full says so in the tool's description. The
+  owner's list is left out of chats a named token causes, and projects have no such list.
 - Skills: `skills/<name>/SKILL.md`; names and descriptions are in the prompt, loaded with `use_skill`.
 - Schedules: `schedules.json`, checked every 30 s, run on the shared folder. Access per job: `read` (default),
   `ask` (edits; other commands need a yes from a paired phone) or `full` (never asks). The folder is copied to
@@ -182,8 +185,16 @@ the log, never written over.
 - Telegram: `telegram.json` (bot token, paired chats), long polling, pairing code approved in the app.
   One access level for all messages, same three choices.
 
-- Past chats: `search_chats` searches saved sessions.
+- Past chats: `search_chats` ranks passages of saved chats by their rare words (`chat-search.ts`, in memory, nothing
+  extra on disk). A result's reference, such as `mjk2f9a1#12`, opens the messages around it; with no words it lists
+  the latest chats.
+- Long chats: what a summary replaces is kept in the saved chat as `earlier` (`earlier.ts`), shown to the owner and
+  searchable, and not sent to the model. `/clear` removes it.
 - Skill proposals: `propose_skill` writes to `skills-pending/`; only an approval in the app puts one in use.
+  `improve_skill` offers a change to one passage of a skill, with the reason. A proposal cannot be approved once its text
+  or the skill has changed since it was read. `/learn [what]` asks for either.
+- Second look (`second-look.ts`, off by default): `second-look.json`, changed in Settings, with `/second-look on|off` or
+  `PUT /api/second-look`. See [HARNESS-COMPARISON.md](HARNESS-COMPARISON.md#a-second-look).
 - Discord: `discord.json` (bot token, one user ID, access level). The bot polls its direct-message channel with
   the owner (REST, no gateway, no extra dependency) and answers like Telegram does: one chat at a time,
   `/new` or `/start` begins a fresh one, access `read` (default), `ask` or `full`, changed with

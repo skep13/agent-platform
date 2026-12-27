@@ -159,6 +159,11 @@ export class Client {
     return this.call(method, `/api/chats/${id}/${action}`, body);
   }
 
+  /** Whether changed code is looked at again before the agent says it is done. Give `on` to change it. */
+  async secondLook(on?: boolean): Promise<boolean> {
+    return (await this.call<{ on: boolean }>(on === undefined ? "GET" : "PUT", "/api/second-look", on === undefined ? undefined : { on })).on;
+  }
+
   /** What happens in a chat, after a number (0 for everything the server kept). Ends when the signal aborts or the stream closes. */
   async *chatEvents(id: string, since: number, signal: AbortSignal): AsyncGenerator<{ seq: number; event: ChatEvent }> {
     let res: Response;

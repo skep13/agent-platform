@@ -1,5 +1,5 @@
 import { dataView, type DataView } from "./data-policy.js";
-import { readMemory, visibleNotes, writeMemory } from "./knowledge.js";
+import { readMemory, visibleNotes, writeMemory, type NoteList } from "./knowledge.js";
 import { isAccess, ScheduleError, type Schedule, type ScheduleCreator, type Scheduler } from "./schedules.js";
 import type { Tier } from "./safety.js";
 import { fail, ok, type Tool } from "./tools.js";
@@ -13,7 +13,8 @@ export const OWNER_ONLY_TIER: Tier = "publish";
 
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-export function forgetTool(home: string, view: DataView = dataView("allow")): Tool {
+/** `lists`: which notes it may touch. A project has only its own list. */
+export function forgetTool(home: string, view: DataView = dataView("allow"), lists: NoteList[] = ["work", "owner"]): Tool {
   return {
     spec: {
       name: "forget",
@@ -23,12 +24,16 @@ export function forgetTool(home: string, view: DataView = dataView("allow")): To
     async run(args) {
       const needle = String(args.text ?? "").trim().toLowerCase();
       if (needle.length < 3) return fail("Give at least three letters of the note to forget.");
-      const lines = readMemory(home).split("\n");
-      const gone = visibleNotes(home, view)
-        .filter((note) => note.text.toLowerCase().includes(needle))
-        .map((note) => note.line);
+      const gone: string[] = [];
+      for (const list of lists) {
+        const matching = visibleNotes(home, view, list)
+          .filter((note) => note.text.toLowerCase().includes(needle))
+          .map((note) => note.line);
+        if (!matching.length) continue;
+        writeMemory(home, readMemory(home, list).split("\n").filter((l) => !matching.includes(l)).join("\n"), list);
+        gone.push(...matching);
+      }
       if (!gone.length) return ok("No remembered note contains that.");
-      writeMemory(home, lines.filter((l) => !gone.includes(l)).join("\n"));
       return ok(`Forgot ${gone.length === 1 ? "this note" : `${gone.length} notes`}:\n${gone.join("\n")}`);
     },
   };

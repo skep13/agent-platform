@@ -1391,7 +1391,19 @@ chat at its own level or a looser one:
   `memory.md` with its level, as `- [local-only] the note`, and only chats at
   that level or stricter get it in their prompt (without the tag). Notes
   without a tag, as in every memory file from before, count as `dataPolicy`.
-  `forget` only sees and removes notes its chat could see.
+  `forget` only sees and removes notes its chat could see. The same goes for
+  `about-owner.md`, the notes about the owner. `remember` can replace older
+  notes: only ones its chat could see, and the new note is at least as strict
+  as each of them. Its results are kept from models of a looser level, like
+  those of `search_chats`.
+- `GET /api/memory` (owner) gives `{ "text", "limit", "owner": { "text",
+  "limit" } }`. `PUT` takes `text`, `owner` or both; a list it does not name
+  stays as it is.
+- `GET /api/skills` (owner) lists proposals under `pending` with `body`,
+  `hash`, and for a change also `why`, `current` (the skill in use) and
+  `outdated`. `POST /api/skills/:name/decision` takes `{ "approve", "seen" }`,
+  where `seen` is the `hash` that was shown: 400 if the text is another by now.
+- `GET` and `PUT /api/second-look` (owner): `{ "on" }`.
 - A job made with `schedule_job` in a chat stricter than `allow` keeps that
   level (`data` on the job, also accepted on `POST /api/schedules`), runs at
   it, and is not listed by `list_jobs` in a looser chat.
@@ -1668,7 +1680,7 @@ and macOS); each project's notes are in `projects/<id>/memory.md` there.
 | `DELETE /api/projects/:id` | Owner | `{ "removed", "memory" }`. 409 while the project has a queued, running or waiting task, a chat or a scheduled job. Its notes stay on disk, its finished tasks stay, and the id can never be used again |
 | `POST /api/projects/:id/tokens` with `{ "name" }` | Owner | Grants a named token the project |
 | `DELETE /api/projects/:id/tokens/:name` | Owner | Takes the grant away. 404 for a token with no grant |
-| `GET` and `PUT /api/projects/:id/memory` | Owner | `{ "text" }`, as `/api/memory` for the install |
+| `GET` and `PUT /api/projects/:id/memory` | Owner | `{ "text" }`, as the `text` of `/api/memory` for the install |
 
 - `id`: 1 to 40 lower-case letters, digits or dashes, starting with a letter
   or digit (400 otherwise, 409 for a taken or removed id). At most 100
