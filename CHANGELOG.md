@@ -14,6 +14,13 @@ change between versions. Newest first.
   box says which step it is on.
 - **What a turn came to.** Under each finished answer: how many files changed, whether the last test passed, how many steps are done and how long it
   took. It is what Oriel saw happen, not what the model says. Checks that Claude or ChatGPT ran now also count when you apply changes.
+- **A chat can start others.** In Code, a large job can be split: a chat starts up to three others at once, each on its own copy, hears when they
+  are done and takes in their work. Allow asks you before each one. In Auto they start by themselves, up to eight for each message you send.
+  Stopping the first chat stops them all.
+- **Two chats side by side.** Point at a session in the list and choose **Show beside this one**. A side chat opens there too.
+- **Pull requests are followed.** The button above a chat shows how the checks of its pull request do. With **Fix failed checks** on, the chat looks
+  into a failure by itself, up to three times in a row, with what it may do anyway. It never merges by itself. In Auto this is on for a pull
+  request the chat opens. `/watch` and a link follows any other.
 
 ## 0.2.1 · 2026-12-27
 

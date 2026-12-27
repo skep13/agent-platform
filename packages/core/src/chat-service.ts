@@ -60,6 +60,8 @@ import { clip, createRunCommand, DEFAULT_COMMAND_POLICY, describeCall, fail, nor
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import { createPreviewTool, PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import { cloudOffer, cloudQuestion, cloudRefused, consentTo, readConsent, type CloudConsent } from "./cloud-consent.js";
+import { afterLook, FIRST_LOOK_MS, fixRequest, MOST_TRIES, newPull, pullIn, pullOpenedBy, watchPullTool, type PullStatus, type WatchedPull } from "./pull-watch.js";
+import type { PullRequestRef } from "./github.js";
 import { MOST_GOING_ON, MOST_SIDE_CHATS, MOST_STARTED, sideChatTools, sideReport, type SideChat, type SideOf, type SideState } from "./side-chats.js";
 import { TurnWatch, type TurnFacts } from "./turn-facts.js";
 import type { DataLevel, DataView, ProviderRule } from "./data-policy.js";
@@ -95,6 +97,7 @@ export type ChatEvent =
   | { type: "handoff"; task: string; request: string }
   /** A chat this one started, whenever its state changes. */
   | { type: "side"; id: string; title: string; status: ChatStatus }
+  | { type: "pull"; pull: WatchedPull | null }
   | { type: "preview"; preview: Preview }
   | { type: "secret"; name: string; use: string }
   | ({ type: "budget" } & BudgetNotice);
@@ -162,6 +165,7 @@ export interface ChatSummary {
   from?: string;
   /** The chats this one started. */
   sides?: (SideChat & { status: ChatStatus })[];
+  pull?: WatchedPull;
   /** How full the model's context is, 0 to 100. */
   contextPct: number;
   data: DataLevel;
@@ -207,6 +211,8 @@ export interface ChatServiceDeps {
   projects?: ProjectStore;
   startJob?: JobStarter;
   startRun?: RunStarter;
+  /** Reads how a pull request does. Unset: none is followed. */
+  pullStatus?: PullStatus;
   /** Where previews the agent shows are kept. Unset: no show_preview tool. */
   previews?: PreviewStore;
   secrets?: SecretDesk;
@@ -240,6 +246,7 @@ interface Live {
   last?: TurnFacts;
   side?: SideOf;
   sides: SideChat[];
+  pull?: WatchedPull;
   /** What its side chats said that it has not heard yet. */
   reports: string[];
   /** A tool that waits for the next report. */
@@ -369,6 +376,7 @@ const readOnlyFolder = (s: Sandbox): boolean => s.branch === "";
 
 export class ChatService {
   private live = new Map<string, Live>();
+  private looks = new Map<string, NodeJS.Timeout>();
   private store: SessionStore;
   private guard: Guard;
 
@@ -517,6 +525,7 @@ export class ChatService {
       todos: l.todos,
       ...(l.last ? { last: l.last } : {}),
       ...(l.side ? { from: l.side.from } : {}),
+      ...(l.pull ? { pull: l.pull } : {}),
       ...(l.sides.length ? { sides: l.sides.map((s) => ({ ...s, status: this.live.get(s.id)?.status ?? ("idle" as const) })) } : {}),
       contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (this.profileIn(l).contextTokens || 8192)) * 100)),
       data: this.levelOf(l),
@@ -527,7 +536,7 @@ export class ChatService {
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), ...(s.effort ? { effort: s.effort } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], ...(s.last ? { last: s.last } : {}), ...(s.side ? { from: s.side.from } : {}), contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), ...(s.effort ? { effort: s.effort } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], ...(s.last ? { last: s.last } : {}), ...(s.side ? { from: s.side.from } : {}), ...(s.pull ? { pull: s.pull } : {}), contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -551,6 +560,7 @@ export class ChatService {
     l.todos = saved.todos ?? [];
     l.last = saved.last;
     l.sides = saved.sides ?? [];
+    l.pull = saved.pull;
     if (saved.side) l.side = { from: saved.side.from, start: saved.side.start, root: saved.side.root, ...(saved.side.taken ? { taken: saved.side.taken } : {}) };
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
@@ -674,6 +684,7 @@ export class ChatService {
     for (const p of l.pending.values()) p.resolve("deny");
     await l.background?.stopAll();
     await this.leaveSides(l);
+    this.lookLater(id, null);
     if (!readOnlyFolder(l.sandbox)) await removeSandbox(l.sandbox);
     this.live.delete(id);
     this.store.remove(id);
@@ -745,7 +756,7 @@ export class ChatService {
   }
 
   /** `via`: from another chat and not from the owner. Nothing in it counts as the owner's word. */
-  private async sendTo(l: Live, rawText: string, by: string, byToken?: string, during = false, via?: "request" | "report"): Promise<void> {
+  private async sendTo(l: Live, rawText: string, by: string, byToken?: string, during = false, via?: "request" | "report" | "checks"): Promise<void> {
     if (during && l.takingNotes && l.abort?.signal.aborted === false) return this.addNote(l, rawText, by, byToken);
     if (l.status !== "idle") throw new ChatStateError("The agent is still working on the last message.", "conflict");
     const text = this.hide(rawText.trim());
@@ -783,13 +794,13 @@ export class ChatService {
     delete l.last;
     l.updated = new Date().toISOString();
     this.setStatus(l, "running");
-    if (via !== "report") this.emit(l, { type: "user", text, attached });
+    if (via !== "report" && via !== "checks") this.emit(l, { type: "user", text, attached });
     // A list that was finished belongs to the last request.
     if (l.todos.length && l.todos.every((t) => t.status === "done")) this.setTodos(l, []);
     if (by === OWNER_NAME && !via) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
     // Saved before any work: if the core dies now, the message and the working copy are still there. The end of the turn saves over this.
     this.persist(l, [...l.history, { role: "user", content: expanded }, { role: "assistant", content: CUT_OFF }]);
-    const label = via === "report" ? "went on after its side chats" : text;
+    const label = via === "report" ? "went on after its side chats" : via === "checks" ? "fix the pull request" : text;
     void this.askBeforeCloud(l, model, job, (agreed) => !provider ? this.accountTurn(l, model, expanded, label, agreed) : this.runTurn(l, provider, model, expanded, label, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
   }
 
@@ -942,6 +953,88 @@ export class ChatService {
     });
   }
 
+  // ---- pull requests
+
+  private lookLater(id: string, ms: number | null): void {
+    clearTimeout(this.looks.get(id));
+    this.looks.delete(id);
+    if (ms === null || !this.deps.pullStatus) return;
+    const timer = setTimeout(() => void this.lookAtPull(id), ms);
+    timer.unref();
+    this.looks.set(id, timer);
+  }
+
+  private setPull(l: Live, pull: WatchedPull | undefined): void {
+    if (JSON.stringify(pull) === JSON.stringify(l.pull)) return;
+    if (pull) l.pull = pull;
+    else delete l.pull;
+    this.emit(l, { type: "pull", pull: pull ?? null });
+  }
+
+  private follow(l: Live, ref: PullRequestRef, fixes: boolean): void {
+    if (!this.deps.pullStatus) return;
+    this.setPull(l, newPull(ref, fixes));
+    this.lookLater(l.id, FIRST_LOOK_MS);
+  }
+
+  /** A pull request opened by this step. In Auto the chat also fixes what fails, since the owner is not asked there. */
+  private notePull(l: Live, command: string, output: string, isOk: boolean): void {
+    const ref = pullOpenedBy(command, output, isOk);
+    if (ref && l.pull?.url !== ref.url) this.follow(l, ref, l.auto === true);
+  }
+
+  private pullTools(l: Live, actor: string): Tool[] {
+    if (!this.deps.pullStatus || l.unattended || l.mode === "plan" || readOnlyFolder(l.sandbox) || this.causedByToken(l, actor)) return [];
+    return [watchPullTool((ref) => this.follow(l, ref, true), () => l.auto === true)];
+  }
+
+  /** The owner's own setting: what to follow, and whether the chat fixes what fails. `url` null: follow nothing. */
+  async setPullWatch(id: string, given: { url?: string | null; fixes?: boolean }): Promise<void> {
+    const l = await this.open(id);
+    if (!this.deps.pullStatus) throw new ChatStateError("This server can't look at GitHub.", "unavailable");
+    if (given.url === null) (this.setPull(l, undefined), this.lookLater(id, null));
+    else if (given.url !== undefined) {
+      const ref = pullIn(given.url);
+      if (!ref) throw new ChatStateError("Give the pull request's whole link, https://github.com/OWNER/REPO/pull/NUMBER.", "invalid");
+      this.follow(l, ref, given.fixes === true);
+    } else if (l.pull) {
+      // Said again with the new setting, so a check that has failed already is fixed too.
+      this.setPull(l, { ...l.pull, fixes: given.fixes === true, tries: 0, ...(given.fixes ? { told: undefined } : {}) });
+      delete l.isHalted;
+      this.lookLater(id, 0);
+    } else throw new ChatStateError("This chat has no pull request yet.", "conflict");
+    this.persist(l);
+  }
+
+  private async lookAtPull(id: string): Promise<void> {
+    const l = await this.open(id).catch(() => null);
+    if (!l?.pull) return;
+    const now = await this.deps.pullStatus!(l.pull).catch(() => null);
+    if (!l.pull || this.live.get(id) !== l) return;
+    if (!now) return this.lookLater(id, FIRST_LOOK_MS * 15);
+    const { pull, next, againMs } = afterLook(l.pull, now);
+    // It waits its turn: the same look is made again when the chat has finished what it does.
+    if (next === "fix" && (l.status !== "idle" || l.sides.some(this.isWorking))) return this.lookLater(id, FIRST_LOOK_MS);
+    // The owner stopped the chat, so only the owner makes it go on.
+    const isHeld = next === "fix" && l.isHalted === true;
+    this.setPull(l, isHeld ? { ...pull, tries: l.pull.tries } : pull);
+    this.persist(l);
+    this.lookLater(id, againMs);
+    const name = `Pull request ${pull.number}`;
+    if (next === "say passed") this.emit(l, { type: "notice", text: `${name}: all checks passed.` });
+    else if (next === "say failed" || isHeld) this.emit(l, { type: "notice", text: `${name}: ${pull.failing.join(", ")} failed.` });
+    else if (next === "give up") this.emit(l, { type: "notice", text: `${name}: still failing after ${MOST_TRIES} fixes, so it stopped trying. Failed: ${pull.failing.join(", ")}.` });
+    else if (next === "fix") {
+      this.emit(l, { type: "notice", text: `${name}: ${pull.failing.join(", ")} failed. Looking into it.` });
+      await this.sendTo(l, fixRequest(pull), OWNER_NAME, undefined, false, "checks").catch((e: unknown) => this.emit(l, { type: "notice", text: `It could not start on that: ${e instanceof Error ? e.message : String(e)}` }));
+    }
+  }
+
+  /** After a restart: goes on following what was followed. */
+  followAgain(): void {
+    for (const s of this.store.list()) if (s.pull?.state === "open") this.lookLater(s.id, FIRST_LOOK_MS);
+  }
+
   private haltSides(l: Live): void {
     for (const s of l.sides) {
       const side = this.live.get(s.id);
@@ -1004,7 +1097,7 @@ export class ChatService {
     const { view, project, locked, bound } = this.ownersTools(l, job, undefined, true);
     const others = this.deps.extraTools?.(view, l.unattended) ?? [];
     const watch = new TurnWatch(true);
-    const own = [createTodoTool((items) => ((watch.isListed = true), this.setTodos(l, items))), ...this.sideTools(l, job.by), ...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
+    const own = [createTodoTool((items) => ((watch.isListed = true), this.setTodos(l, items))), ...this.sideTools(l, job.by), ...this.pullTools(l, job.by), ...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
     const toolNames = own.map((t) => t.spec.name).join(" ");
     const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files, and help with anything they ask: their files, their machines, their home, the web. When you change code that has tests, add one for the change and run them. When code and data disagree, fix the code: other things may read the data, so rewrite it only when that is what was asked." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
     const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : NEEDS_NETWORK[account] ?? ""} Before you say you can't do or reach something, look for a skill that fits and load it with use_skill: skills say how the owner's own machines and services are reached. For work of three steps or more, keep the list the owner sees with todo_write: send it before you begin, and again each time a step is done.`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), knowledgePrompt(this.deps.home, view, project, !locked), projectNotes(account, root)].filter(Boolean).join("\n\n");
@@ -1045,7 +1138,7 @@ export class ChatService {
         may,
         signal,
         onText: (delta) => say(delta),
-        onStep: (s) => (say("", true), s.did && watch.note({ ...s.did, args: { ...s.did.args }, ok: s.ok }), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
+        onStep: (s) => (say("", true), s.did && watch.note({ ...s.did, args: { ...s.did.args }, ok: s.ok }), s.did && "command" in s.did.args && this.notePull(l, s.did.args.command, s.output, s.ok), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
         // Asked every time: these are whole shell lines, so "always" would allow more than was seen.
         approve: (req) => this.askOwner(l, { ...req, tier: "publish" }),
       }));
@@ -1108,7 +1201,7 @@ export class ChatService {
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...this.sideTools(l, job.by), ...bound, ...browsing, ...handing, ...running, ...(locked ? [] : this.secretTools(l, job.by))];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...this.sideTools(l, job.by), ...this.pullTools(l, job.by), ...bound, ...browsing, ...handing, ...running, ...(locked ? [] : this.secretTools(l, job.by))];
     const known = [...(byToken ? [] : [youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view)]), knowledgePrompt(this.deps.home, view, project, !locked)].filter(Boolean).join("\n\n");
     const read: string[] = [];
     const forgotten: AgentMessage[] = [];
@@ -1144,6 +1237,7 @@ export class ChatService {
           if (DOES_SOMETHING.has(s.tool ?? "")) did.push(`${s.tool === "run_command" ? this.hide(String(s.args?.command ?? s.call)) : s.call} (${outcome(s.call, s.ok, s.output)})`);
           named?.note(s);
           watch.note(s);
+          if (s.tool === "run_command") this.notePull(l, String(s.args?.command ?? ""), s.output, s.ok);
           onStep(s);
         },
         takeNotes: () => {
@@ -1536,6 +1630,7 @@ export class ChatService {
       todos: l.todos,
       ...(l.last ? { last: l.last } : {}),
       ...(l.side ? { side: l.side } : {}),
+      ...(l.pull ? { pull: l.pull } : {}),
       ...(l.sides.length ? { sides: l.sides } : {}),
       title: l.title,
       created: l.created,
@@ -1556,6 +1651,8 @@ export class ChatService {
 
   /** Stops every running turn. Called when the core shuts down. */
   stopAll(): void {
+    for (const timer of this.looks.values()) clearTimeout(timer);
+    this.looks.clear();
     for (const l of this.live.values()) l.abort?.abort();
   }
 }

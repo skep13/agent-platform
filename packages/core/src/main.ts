@@ -25,6 +25,7 @@ import { clearProfiles } from "./job-browser.js";
 import { creatorCheck, type ScheduleCreator, type Scheduler } from "./schedules.js";
 import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
+import { pullStatus } from "./pull-watch.js";
 import { insideRoutes } from "./inside.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
@@ -257,6 +258,7 @@ const chats = agent
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
       startRun: (given) => runs.start(given),
+      pullStatus,
       // Annex is other people's machines: not for local-only work, and not while the owner is away.
       extraTools: (view, unattended) => [...(mcp?.tools ?? []), ...(unattended ? [] : [guideTool(look.name)]), ...(unattended || view.level === "local-only" ? [] : annexTools(annex))],
       tokenTools: () => mcp?.tokenTools ?? [],
@@ -272,6 +274,7 @@ const chats = agent
       secrets,
     })
   : undefined;
+chats?.followAgain();
 const assistant = chats ? createAssistant(chats, annexHome, undefined, undefined, undefined, () => look.name) : undefined;
 const scheduler: Scheduler | undefined = assistant?.scheduler;
 scheduler?.useCreatorCheck(creatorCheck({ stampOf: (name) => auth?.itemStampOfName(name), granted: (name, project) => projects.granted({ kind: "named", name }, project) }));

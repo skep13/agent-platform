@@ -1139,6 +1139,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (effort !== null && !known) return c.json({ error: `effort must be ${EFFORTS.map((e) => `"${e}"`).join(", ")} or null` }, 400);
       return chatCall(c, () => chats.setEffort(id(c), known ?? null));
     });
+    app.post("/api/chats/:id/pull", limitBody, async (c) => {
+      if (!heldByOwner(c)) return ownerTokenOnly(c, "have a chat follow a pull request");
+      const { url, fixes } = await bodyOf(c);
+      if (url !== undefined && url !== null && (typeof url !== "string" || url.length > 300)) return c.json({ error: "url must be a pull request's link" }, 400);
+      return chatCall(c, () => chats.setPullWatch(id(c), { ...(url === undefined ? {} : { url }), fixes: fixes === true }));
+    });
     app.get("/api/chats/:id/diff", (c) => chatCall(c, () => chats.diff(id(c))));
     app.post("/api/chats/:id/undo", (c) => chatCall(c, () => chats.undo(id(c))));
     app.post("/api/chats/:id/apply", (c) => (mayDo(c, chatScope(c)?.project, "apply") ? chatCall(c, () => chats.apply(id(c))) : ownerTokenOnly(c, RULE_WORDS.apply)));

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Effort } from "@agent-platform/registry";
 import type { AgentMessage } from "./llm.js";
 import { replaceFile } from "./replace-file.js";
+import type { WatchedPull } from "./pull-watch.js";
 import type { SideChat, SideOf } from "./side-chats.js";
 import type { TurnFacts } from "./turn-facts.js";
 import type { TodoItem } from "./tools-extra.js";
@@ -49,6 +50,8 @@ export interface SavedSession {
   /** The chat that started this one, and the ones this one started. */
   side?: SideOf;
   sides?: SideChat[];
+  /** The pull request it opened or follows. */
+  pull?: WatchedPull;
   title: string;
   created: string;
   updated: string;
