@@ -1139,7 +1139,7 @@ export class ChatService {
         may,
         signal,
         onText: (delta) => say(delta),
-        onStep: (s) => (say("", true), s.did && watch.note({ ...s.did, args: { ...s.did.args }, ok: s.ok }), s.did && "command" in s.did.args && this.notePull(l, s.did.args.command, s.output, s.ok), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
+        onStep: (s) => (say("", true), s.did && watch.note({ ...s.did, args: { ...s.did.args }, ok: s.ok, output: s.output }), s.did && "command" in s.did.args && this.notePull(l, s.did.args.command, s.output, s.ok), this.emit(l, { type: "step", call: this.hide(s.call), ok: s.ok, output: clip(this.hide(s.output), TOOL_VIEW_CHARS) })),
         // Asked every time: these are whole shell lines, so "always" would allow more than was seen.
         approve: (req) => this.askOwner(l, { ...req, tier: "publish" }),
       }));

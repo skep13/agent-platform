@@ -12,6 +12,7 @@ export interface SeenStep {
   tool?: string;
   args?: Record<string, unknown>;
   ok: boolean;
+  output?: string;
 }
 
 const COMMAND_CHARS = 60;
@@ -50,11 +51,11 @@ export class TurnWatch {
   /** `shell`: its commands are whole shell lines, and files may change through them. */
   constructor(private readonly shell = false) {}
 
-  note({ tool = "", args = {}, ok }: SeenStep): void {
+  note({ tool = "", args = {}, ok, output }: SeenStep): void {
     if (tool === "run_command") this.commands++;
     if ((tool === "edit_file" || tool === "write_file") && ok && typeof args.path === "string") this.touched.add(args.path);
-    if (!this.shell || tool !== "run_command") return this.watch.note(tool, args, ok);
-    for (const known of knownResults(String(args.command ?? ""), ok)) this.watch.note(tool, { command: known.command }, known.ok);
+    if (!this.shell || tool !== "run_command") return this.watch.note(tool, args, ok, output);
+    for (const known of knownResults(String(args.command ?? ""), ok)) this.watch.note(tool, { command: known.command }, known.ok, output);
   }
 
   /** The last check of the project that ran. Null when there was none, or when its result isn't known. */
