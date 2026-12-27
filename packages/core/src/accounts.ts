@@ -98,6 +98,9 @@ export const KINDS: Record<AccountId, Kind> = {
 const USUAL_FOLDERS = [join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".claude", "local"), join(homedir(), ".npm-global", "bin")];
 export const widePath = (path = process.env.PATH ?? ""): string => [...new Set([...path.split(delimiter).filter(Boolean), ...(process.platform === "win32" ? [] : USUAL_FOLDERS)])].join(delimiter);
 
+/** What these programs get: no keys of ours, but the SSH agent, as in the owner's own terminal. */
+const accountEnv = (): Record<string, string> => ({ ...delegateEnv(process.env), PATH: widePath(), ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}) });
+
 const STATUS_LIMIT_MS = 15_000;
 const FRESH_MS = 3_000;
 const STALE_MS = 60_000;
@@ -132,13 +135,15 @@ type Probe = (file: string, args: string[]) => Promise<{ said: string; isOk: boo
 
 const probe: Probe = (file, args) =>
   new Promise((resolve) => {
-    const env = { ...delegateEnv(process.env), PATH: widePath() };
+    const env = accountEnv();
     const launch = resolveLaunch(file, args);
     execFile(launch.command, launch.args, { env, timeout: STATUS_LIMIT_MS, windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments }, (error, stdout, stderr) => resolve({ said: `${stdout}\n${stderr}`, isOk: !error }));
   });
 
 export class Accounts {
   private now = new Map<AccountId, { signedIn: boolean; as?: string }>();
+  /** Read with each check, not each time the models are listed. */
+  private chatgpt: string[] = [];
   private checkedAt = 0;
   private checking: Promise<void> | null = null;
   private signingIn = new Map<AccountId, ChildProcess>();
@@ -161,6 +166,7 @@ export class Accounts {
         this.now.set(id, KINDS[id].read(said, isOk));
       }),
     ).then(() => {
+      this.chatgpt = this.now.get("chatgpt")?.signedIn ? this.listed() : [];
       this.checkedAt = Date.now();
     }).finally(() => {
       this.checking = null;
@@ -179,7 +185,7 @@ export class Accounts {
   private names(id: AccountId): string[] {
     if (!this.now.get(id)?.signedIn) return [];
     if (id === "claude") return CLAUDE_MODELS;
-    if (id === "chatgpt") return this.listed().length ? this.listed() : ["default"];
+    if (id === "chatgpt") return this.chatgpt.length ? this.chatgpt : ["default"];
     return [];
   }
 
@@ -195,7 +201,7 @@ export class Accounts {
     if (!file || !KINDS[id].canStart) throw new Error(`Sign in with "${KINDS[id].program} ${KINDS[id].signIn.join(" ")}" in a terminal.`);
     this.signingIn.get(id)?.kill();
     const launch = resolveLaunch(file, KINDS[id].signIn);
-    const child = spawn(launch.command, launch.args, { env: { ...delegateEnv(process.env), PATH: widePath() }, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments });
+    const child = spawn(launch.command, launch.args, { env: accountEnv(), stdio: "ignore", windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments });
     this.signingIn.set(id, child);
     const limit = setTimeout(() => child.kill(), SIGN_IN_LIMIT_MS);
     limit.unref();
@@ -212,7 +218,7 @@ export class Accounts {
     if (!file) throw new Error(`${KINDS[id].name}'s program is not on this computer any more.`);
     const launch = resolveLaunch(file, turnArgs(id, name, turn.may));
     return new Promise((resolve, reject) => {
-      const child = spawn(launch.command, launch.args, { cwd: turn.cwd, env: { ...delegateEnv(process.env), PATH: widePath() }, detached: process.platform !== "win32", windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments });
+      const child = spawn(launch.command, launch.args, { cwd: turn.cwd, env: accountEnv(), detached: process.platform !== "win32", windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments });
       let trouble = "";
       let isOver = false;
       const stop = () => {

@@ -71,6 +71,17 @@ describe("a turn by an account", () => {
     expect(await chats.ask(id, "Change a.txt")).toBe("I changed it.");
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("a\n");
     expect((await chats.diff(id)).files).toEqual(["M a.txt"]);
+    await expect(chats.compact(id)).rejects.toThrow("by themselves");
+    // After a restart, before anything has looked at the accounts, the chat keeps its model. Signed out, it says so.
+    const restarted = async (said: string) => {
+      const fresh = new Accounts(async () => ({ said, isOk: true }), (known) => (known === "claude" ? program : null));
+      const again = new ChatService({ registry: new Registry(normalizeConfig({ providers: [], models: {} }), async () => [], () => fresh.models()), accounts: fresh, turn: async () => ({ content: "", toolCalls: [] }), home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => dir });
+      const notices: string[] = [];
+      await again.subscribe(id, 0, (_seq, e) => void (e.type === "notice" && notices.push(e.text)));
+      return { model: again.list().find((c) => c.id === id)?.model, notices: notices.join() };
+    };
+    expect((await restarted(SAID.claude)).model).toBe("claude/sonnet");
+    expect(await restarted('{"loggedIn": false}')).toMatchObject({ model: null, notices: expect.stringContaining("not signed in any more") });
     await expect(chats.ask(id, "Again", "drew")).rejects.toThrow("Only the owner");
     (chats as unknown as { markTokenTouched(l: unknown): void }).markTokenTouched(await (chats as unknown as { open(id: string): Promise<unknown> }).open(id));
     await expect(chats.ask(id, "And now?")).rejects.toThrow("nobody else has written in");

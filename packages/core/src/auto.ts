@@ -28,6 +28,15 @@ const ALWAYS_ASK: readonly [RegExp, string][] = [
   [/(\.ssh\/(id_|[\w.-]*_ed25519|[\w.-]*_rsa)|\bowner-token\b|\/etc\/shadow\b|\bsecurity\s+(find|dump)-|\.aws\/credentials|\.netrc\b|\bauth\s+token\b)/i, "It reads a key or a password."],
   [/\b(authorized_keys|sudoers|crontab|launchctl|iptables|nft|ufw)\b|\bsystemctl\s+(\S+\s+)*(disable|mask|stop)\b/i, "It changes who gets in, or what keeps running."],
 ];
+const MORE_THAT_ASKS: readonly [RegExp, string][] = [
+  [/\bssh\b.*\b(rm|unlink|truncate|userdel|passwd)\s/i, "It deletes or changes something on another machine."],
+  [/\brsync\b.*\s--(delete|remove-source-files)/i, "It deletes files where it copies to."],
+  [/\bcompose\s+(\S+\s+)*down\b.*\s(-v|--volumes)\b/i, "It deletes what a service has stored."],
+  [/\bvirsh\s+(\S+\s+)*(destroy|undefine|shutdown)\b/i, "It stops or destroys a machine or its storage."],
+  [/\b(apt|apt-get|dnf|yum|pacman|brew)\s+(\S+\s+)*(remove|purge|autoremove|uninstall|-R\w*)(\s|$)/i, "It removes a program."],
+  [/\bgh\s+pr\s+merge\b.*\s--admin\b/i, "It merges past the project's own checks."],
+];
+const FIND_DELETES = /\bfind\b.*\s(-delete|-exec(dir)?\s+rm)\b/i;
 const REMOVES_A_TREE = /\brm\s+(\S+\s+)*(-[a-z]*r[a-z]*|--recursive)\b/i;
 const OUTSIDE_THE_COPY = /(^|[\s"'])(\/|~|\$|\.\.(\/|\s|$))/;
 const ELSEWHERE = /^\s*(\S*\/)?(ssh|kubectl|docker|podman)\b/i;
@@ -45,8 +54,8 @@ function plain(command: string): string {
 
 export function mustAsk(command: string): string | null {
   const both = [command, plain(command)];
-  for (const [pattern, why] of ALWAYS_ASK) if (both.some((c) => pattern.test(c))) return why;
-  if (both.some((c) => REMOVES_A_TREE.test(c) && (ELSEWHERE.test(c) || OUTSIDE_THE_COPY.test(c)))) return "It deletes a whole folder outside this copy.";
+  for (const [pattern, why] of [...ALWAYS_ASK, ...MORE_THAT_ASKS]) if (both.some((c) => pattern.test(c))) return why;
+  if (both.some((c) => (REMOVES_A_TREE.test(c) || FIND_DELETES.test(c)) && (ELSEWHERE.test(c) || OUTSIDE_THE_COPY.test(c)))) return "It deletes a whole folder outside this copy.";
   return null;
 }
 

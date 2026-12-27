@@ -472,8 +472,14 @@ export class ChatService {
     l.unattended = savedUnattended(saved);
     l.onSharedFolder = saved.onSharedFolder;
     l.tokenTouched = saved.tokenTouched === true;
+    // After a restart the accounts may not have been looked at yet.
+    if (saved.provider === ACCOUNT_PROVIDER) await this.deps.accounts?.check().catch(() => undefined);
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
+    // Another call may have opened it during the wait.
+    const already = this.live.get(id);
+    if (already) return already;
     this.live.set(id, l);
+    if (saved.provider === ACCOUNT_PROVIDER && !l.model) this.emit(l, { type: "notice", text: `${saved.model} is not signed in any more, so another model will answer. Sign in again under Settings, Accounts.` });
     return l;
   }
 
@@ -502,7 +508,7 @@ export class ChatService {
     const isProjectGone = job.project !== undefined && !this.deps.projects?.get(job.project);
     const { registry } = this.deps;
     const barred = this.guard.barred(job);
-    if (unattended || isProjectGone || registry.list().some((m) => m.online && !barred.includes(m.id))) return undefined;
+    if (unattended || isProjectGone || registry.list().some((m) => m.online && m.provider !== ACCOUNT_PROVIDER && !barred.includes(m.id))) return undefined;
     return cloudOffer(this.guard, registry, job, (excluded) => registry.pick("worker", "code", excluded));
   }
 
@@ -1086,6 +1092,7 @@ export class ChatService {
     this.idle(l);
     const model = l.model;
     const provider = model ? this.deps.registry.provider(model.provider) : undefined;
+    if (model?.provider === ACCOUNT_PROVIDER) throw new ChatStateError("ChatGPT and Claude get the last part of a long chat by themselves. To compact it, choose another model first.", "invalid");
     if (!model || !provider) throw new ChatStateError("No model is selected.", "unavailable");
     const before = estimateTokens(l.history);
     const compacted = await compactMessages(
