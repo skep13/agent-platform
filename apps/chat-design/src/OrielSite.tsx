@@ -144,7 +144,7 @@ export function PersonalSite() {
           <H2>Chat for the day, Code for the project</H2>
           <ul className="mt-10 grid gap-3 lg:grid-cols-2">
             {sides.map(([title, text, points]) => (
-              <li key={title} className="rounded-ui-lg bg-ground p-6">
+              <li key={title} className="rounded-ui-lg bg-raised p-6">
                 <h3 className="font-head text-2xl font-semibold tracking-tight">{title}</h3>
                 <p className="mt-3 leading-relaxed text-muted">{text}</p>
                 <ul className="mt-5 space-y-2">{points.map((point) => <li key={point} className="leading-relaxed">{point}</li>)}</ul>

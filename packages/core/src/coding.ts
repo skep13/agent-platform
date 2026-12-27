@@ -2,7 +2,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { relative } from "node:path";
 import { isCodeFile } from "./harness.js";
 import { nameNote } from "./look.js";
-import type { Tool } from "./tools.js";
+import { resolveInside, type Tool } from "./tools.js";
 import { walk } from "./tools-extra.js";
 
 /** Chat is for talking and the shared files; Code is for working on a project. Where a chat works decides which it is. */
@@ -33,6 +33,19 @@ const MAX_FILE_BYTES = 1_000_000;
 /** Lines that are the same in many files for good reason. */
 const COMMON = /^(import\b|export \*|export \{|from\b|#include|using\b|package\b|return;?$|\/\/|\/\*|\*|#|(const|let|var) .*\brequire\()/;
 
+const CHANGES_A_FILE = new Set(["edit_file", "write_file"]);
+
+/** Empty for a file that is new, or that the tool itself will refuse. */
+function textAt(root: string, path: unknown): string {
+  if (typeof path !== "string") return "";
+  try {
+    const file = resolveInside(root, path);
+    return statSync(file).size > MAX_FILE_BYTES ? "" : readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+}
+
 const codeLines = (text: string): string[] => text.split("\n").map((line) => line.trim());
 
 /**
@@ -42,9 +55,10 @@ const codeLines = (text: string): string[] => text.split("\n").map((line) => lin
 export class Leftovers {
   private replaced = new Set<string>();
 
-  note(oldText: string, newText: string): void {
-    const kept = new Set(codeLines(newText));
-    for (const line of codeLines(oldText)) {
+  /** Takes a file as it was and as it is. Whole files, because a model often replaces only part of a line. */
+  note(before: string, after: string): void {
+    const kept = new Set(codeLines(after));
+    for (const line of codeLines(before)) {
       if (this.replaced.size >= MAX_LINES) return;
       if (line.length >= MIN_LINE && !kept.has(line) && !COMMON.test(line)) this.replaced.add(line);
     }
@@ -76,12 +90,13 @@ export class Leftovers {
 
   /** The same tool, with what it replaced remembered. */
   watch(tool: Tool): Tool {
-    if (tool.spec.name !== "edit_file") return tool;
+    if (!CHANGES_A_FILE.has(tool.spec.name)) return tool;
     return {
       ...tool,
       run: async (args, ctx) => {
+        const before = textAt(ctx.root, args.path);
         const result = await tool.run(args, ctx);
-        if (result.ok && typeof args.old_text === "string" && typeof args.new_text === "string") this.note(args.old_text, args.new_text);
+        if (result.ok) this.note(before, textAt(ctx.root, args.path));
         return result;
       },
     };

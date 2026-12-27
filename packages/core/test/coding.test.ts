@@ -77,6 +77,13 @@ describe("a chat on a project", () => {
     expect(said).toBe("The orders list is right as it is.");
   });
 
+  it("is told when it replaced only part of the line, or wrote the whole file", async () => {
+    const part = await chat([call("edit_file", { path: "users.js", old_text: "size - 1;", new_text: "size;" }), say("Fixed.")]);
+    expect(nudges(part.seen)).toHaveLength(1);
+    const whole = await chat([call("write_file", { path: "users.js", content: list("users", FIXED) }), say("Fixed.")]);
+    expect(nudges(whole.seen)).toHaveLength(1);
+  });
+
   it("is not told when it fixed both", async () => {
     const { seen } = await chat([call("edit_file", { path: "users.js", old_text: BUG, new_text: FIXED }), call("edit_file", { path: "orders.js", old_text: BUG, new_text: FIXED }), say("Fixed both.")]);
     expect(nudges(seen)).toHaveLength(0);
