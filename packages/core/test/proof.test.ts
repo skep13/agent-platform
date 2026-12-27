@@ -7,6 +7,7 @@ import { ChatService } from "../src/chat-service.js";
 import { runChat } from "../src/chat.js";
 import { normalizeConfig } from "../src/config.js";
 import type { Turn, TurnFn } from "../src/llm.js";
+import { noteChecks } from "../src/proof.js";
 import { Registry } from "../src/registry.js";
 import { SessionStore } from "../src/sessions.js";
 
@@ -175,5 +176,21 @@ describe("applying in the terminal", () => {
     const s = await session(["fix it", "/apply", "n", "/exit", "k"], [FIX, DONE, DONE]);
     expect(s.out).toContain("Not checked: no test or check has run on these files as they are now.\nApply anyway?");
     expect(s.file).toContain("a - b");
+  });
+});
+
+describe("a failed check stays failed", () => {
+  const failed = { state: "failed", command: "npm test" } as const;
+
+  it("is not replaced by another check that passes on the same files", () => {
+    const records = noteChecks(noteChecks([], "t1", failed), "t1", { state: "passed", command: "npm run lint" });
+    expect(records).toEqual([{ ...failed, tree: "t1" }]);
+  });
+
+  it("is cleared when the same check passes, or the files change", () => {
+    const again = noteChecks(noteChecks([], "t1", failed), "t1", { state: "passed", command: "npm test" });
+    expect(again.at(-1)).toMatchObject({ state: "passed", tree: "t1" });
+    const changed = noteChecks(noteChecks([], "t1", failed), "t2", { state: "passed", command: "npm run lint" });
+    expect(changed.at(-1)).toMatchObject({ state: "passed", tree: "t2" });
   });
 });

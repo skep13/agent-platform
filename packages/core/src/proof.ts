@@ -33,6 +33,9 @@ export interface Proof {
 
 export function noteChecks(records: readonly CheckRecord[], tree: string, ran: CheckReport | null): CheckRecord[] {
   if (!ran?.command) return [...records];
+  const before = records.find((r) => r.tree === tree);
+  // An easier check that passes, in a later message, does not answer for the one that failed on these files.
+  if (before?.state === "failed" && before.command !== ran.command) return [...records];
   return [...records.filter((r) => r.tree !== tree), { ...ran, tree }].slice(-RECORDS_KEPT);
 }
 
