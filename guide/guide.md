@@ -116,7 +116,7 @@ You choose for each project:
 
 If you make a project private while someone else's model works on it, that model is stopped and its task goes back in line. It can't unread what it was already sent. Links to the project's pages that were shared before stop working for good. If you share it again, copy the new link from the project's page. An update of the network can also end old links: then too, the project's page has the new one.
 
-When another member's model helps, your brief and files are sent to that person's computer. For anything you wouldn't want that, choose Private.
+When another member's model helps, your brief and files are sent to that person's computer, or to the online service that runs their model. For anything you wouldn't want that, choose Private.
 
 ### Why is my project waiting?
 Also: stuck queue slow not starting pending unreviewed review long time
