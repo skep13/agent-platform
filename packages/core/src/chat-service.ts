@@ -37,7 +37,7 @@ import type { Browser } from "./browser.js";
 import { loadInstructions } from "./instructions.js";
 import { ACCOUNT_PROVIDER, accountPrompt, type Accounts } from "./accounts.js";
 import { DEFAULT_CONFIG } from "./config.js";
-import { AUTO_NOTE, decide, FINISH_IT, isWebRequest, saysUnfinished, type Reviewer } from "./auto.js";
+import { AUTO_NOTE, decide, FINISH_IT, isWebRequest, outcome, saysUnfinished, type Reviewer } from "./auto.js";
 import { Background, checkCommandTool } from "./background.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type AccountSession, type SavedSession } from "./sessions.js";
@@ -922,7 +922,7 @@ export class ChatService {
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
         onStep: (s) => {
-          if (DOES_SOMETHING.has(s.tool ?? "")) did.push(`${s.tool === "run_command" ? this.hide(String(s.args?.command ?? s.call)) : s.call} (${s.ok ? "worked" : "failed"})`);
+          if (DOES_SOMETHING.has(s.tool ?? "")) did.push(`${s.tool === "run_command" ? this.hide(String(s.args?.command ?? s.call)) : s.call} (${outcome(s.call, s.ok, s.output)})`);
           named?.note(s);
           onStep(s);
         },
