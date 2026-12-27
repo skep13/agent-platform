@@ -29,6 +29,8 @@ Ctrl-C or /stop stops it. Other commands typed meanwhile run when it has finishe
   /exit               leave; with changes not applied yet, asks what to do with them
   /job [request]      hand this off to a queued job (your last message if no request)
   /job code [request] the same, as a coding job on this repository
+  /learn [what]       have it offer what was just done as a skill, for you to approve
+  /second-look on|off  have changed code looked at again before it says done
   /todo  /help  /exit`;
 
 const short = (id: string) => id.slice(0, 8);
@@ -197,8 +199,12 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
     }
   };
 
+  const changes = () => client.chatAction<{ files: string[]; patch: string; proof?: { ask: boolean; lines: string[] } | null }>(chat.id, "diff", undefined, "GET");
+  const showProof = (proof: { lines: string[] } | null | undefined) => proof?.lines.forEach((l) => print(printable(l)));
+
   const showDiff = async () => {
-    const d = await client.chatAction<{ files: string[]; patch: string }>(chat.id, "diff", undefined, "GET");
+    const d = await changes();
+    showProof(d.proof);
     print(d.files.length ? `${d.files.join("\n")}\n\n${printable(d.patch)}` : "No changes yet.");
   };
 
@@ -232,6 +238,12 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
         print("Undone.");
         return false;
       case "apply": {
+        const { proof } = await changes();
+        showProof(proof);
+        if (proof?.ask && !/^y(es)?$/i.test(((await ask("Apply anyway? [y]es, [n]o: ")) ?? "n").trim())) {
+          print("Not applied. The changes are kept.");
+          return false;
+        }
         const r = await client.chatAction<{ merged: boolean }>(chat.id, "apply");
         print(r.merged ? `Applied. The changes were merged into ${chat.repo}.` : "Nothing to apply.");
         return false;
@@ -252,6 +264,14 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
       case "stop":
         await client.chatAction(chat.id, "stop").then(() => print("Stopping."), (e) => print(e instanceof Error ? e.message : String(e)));
         return false;
+      case "learn":
+        await turn(text);
+        return false;
+      case "second-look": {
+        if (arg && arg !== "on" && arg !== "off") return print("Use /second-look on or /second-look off."), false;
+        print(`second look at code changes: ${(await client.secondLook(arg ? arg === "on" : undefined)) ? "on" : "off"}`);
+        return false;
+      }
       case "todo": {
         const todos = (await client.chat(chat.id)).chat.todos;
         print(todos.length ? todos.map((t) => `  [${t.status === "done" ? "x" : t.status === "doing" ? "~" : " "}] ${t.text}`).join("\n") : "(no steps listed)");
@@ -278,15 +298,16 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   /** Changes not applied yet are not left behind unseen: apply them, keep them for later, or discard them. */
   const leave = async (): Promise<void> => {
     if (!chat.branch) return;
-    let d: { files: string[] };
+    let d: Awaited<ReturnType<typeof changes>>;
     try {
-      d = await client.chatAction<{ files: string[] }>(chat.id, "diff", undefined, "GET");
+      d = await changes();
       chat = (await client.chat(chat.id)).chat;
     } catch (e) {
       return print(`Could not check for changes not applied yet: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!d.files.length) return;
     print(`Changes not applied yet:\n${d.files.map((f) => `  ${f}`).join("\n")}`);
+    showProof(d.proof);
     const a = ((await ask(`[a]pply them to ${chat.repo}, [k]eep them for later, or [x] discard? `)) ?? "k").trim().toLowerCase();
     try {
       if (a === "a" || a === "apply") {

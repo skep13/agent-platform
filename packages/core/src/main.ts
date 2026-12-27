@@ -254,7 +254,7 @@ const chats = agent
       tokenTools: () => mcp?.tokenTools ?? [],
       browser: new Browser(join(annexHome, "browser")),
       browserForTokens: config.browser.tokens,
-      ownerTools: (view: DataView, project?: ProjectMemory, creator?: ScheduleCreator): Tool[] => (scheduler ? [forgetTool(project?.home ?? annexHome, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id, creator, (id) => chats?.projectRepo(id), () => secrets.forJobsOf(project?.id, creator !== undefined))] : []),
+      ownerTools: (view: DataView, project?: ProjectMemory, creator?: ScheduleCreator): Tool[] => (scheduler ? [(project ? forgetTool(project.home, project.view, ["work"]) : forgetTool(annexHome, view)), ...scheduleTools(scheduler, view, project?.id, creator, (id) => chats?.projectRepo(id), () => secrets.forJobsOf(project?.id, creator !== undefined))] : []),
       container: config.tasks.container,
       instance,
       guard,

@@ -3,10 +3,13 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { formatStep } from "./code.js";
 import { asksEveryTime, keepsWholeCommand, programName, type Tier } from "./safety.js";
+import { addEarlier } from "./earlier.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
-import { runAgent } from "./agent.js";
+import { runAgent, type AgentStep } from "./agent.js";
 import { exploreTool } from "./explore.js";
+import { lastSaid, secondLookOn, setSecondLook, takeSecondLook } from "./second-look.js";
 import { describeChecks } from "./harness.js";
+import { applyMessage, noteChecks, proofOf, type CheckRecord, type Proof } from "./proof.js";
 import { DEFAULT_CONFIG, loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
 import { loadInstructions, repoOverview } from "./instructions.js";
@@ -19,7 +22,7 @@ import { guideTool } from "./guide-tool.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
 import { profileFor } from "./profiles.js";
 import { discoverProviders, ProviderBook } from "./providers.js";
-import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, newChatCopyId, removeSandbox, reopenSandbox, repoRoot, resetSandbox, type Sandbox } from "./sandbox.js";
+import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, newChatCopyId, removeSandbox, reopenSandbox, repoRoot, resetSandbox, treeOf, type Sandbox } from "./sandbox.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { keepStoredSecretsFromCommands } from "./known-stores.js";
 import { clip, resolveInside, type Tool } from "./tools.js";
@@ -66,6 +69,7 @@ Ctrl-C stops it. Commands typed meanwhile run when it has finished. Useful extra
   /apply              merge the changes into your repository
   /discard            throw the changes away and start fresh
   /sessions           saved chats for this repository (resume: annex-chat --continue)
+  /second-look [on|off]   have changed code looked at again before it says done
   /todo  /tools  /compact  /clear  /help  /exit`;
 
 export const chatSystem = (name: string): string => `You are ${name}, a careful senior engineer working with the owner in a copy (git worktree) of their repository.${nameNote(name)} The owner reads each step as it happens.
@@ -297,6 +301,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   }
   let base = resumedWorkingCopy && saved ? saved.base : await headSha(sandbox);
   let checkpoints: string[] = resumedWorkingCopy && saved ? saved.checkpoints : [];
+  let checked: CheckRecord[] = resumedWorkingCopy ? (saved?.checked ?? []) : [];
 
   // ---- tools and session state
   let todos: TodoItem[] = [];
@@ -309,8 +314,10 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const allTools = (): Tool[] => [...defaultTools(), todoTool, ...mcp.tools, guideTool(), ...annexTools(annex)];
   const toolsFor = (): Tool[] => (mode === "plan" ? allTools().filter((t) => READ_ONLY.has(t.spec.name)) : allTools());
   let history: AgentMessage[] = [];
+  let earlier: AgentMessage[] = [];
   if (saved) {
     history = saved.history;
+    earlier = Array.isArray(saved.earlier) ? saved.earlier : [];
     todos = saved.todos ?? [];
     if (mode === "build") mode = saved.mode;
   }
@@ -329,10 +336,12 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         branch: sandbox.branch,
         base,
         checkpoints,
+        ...(checked.length ? { checked } : {}),
         provider: choice?.provider.id,
         model: choice?.model,
         mode,
         history,
+        ...(earlier.length ? { earlier } : {}),
         todos,
         title,
         created,
@@ -411,16 +420,23 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     if (d.files.length) io.line(`changed: ${d.files.join(", ")}`);
   };
 
+  const showProof = async (): Promise<Proof | null> => {
+    const proof = await proofOf(sandbox, base, checked);
+    if (proof) io.line(proof.lines.join("\n"));
+    return proof;
+  };
+
   const finish = async (): Promise<void> => {
     const d = await diffSandbox(sandbox, undefined, base);
     if (!d.files.length && checkpoints.length === 0) {
       await removeSandbox(sandbox);
       return;
     }
+    const proof = await showProof();
     const a = ((await readAnswer(`You have changes on ${sandbox.branch}. [a]pply to your repository, [k]eep the branch, [x] discard: `)) ?? "k").trim().toLowerCase();
     if (a.startsWith("a")) {
       try {
-        const r = await applySandbox(sandbox, "Annex chat session");
+        const r = await applySandbox(sandbox, applyMessage(proof));
         io.line(r.merged ? "Applied." : "Nothing to apply.");
       } catch (e) {
         io.line(`${e instanceof Error ? e.message : String(e)}\nKept ${sandbox.branch} in ${sandbox.path}.`);
@@ -445,9 +461,16 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     const chosen = choice;
     const signal = io.turnSignal?.();
     let streamed = false;
+    const forgotten: AgentMessage[] = [];
     const spinner = io.banner ? createSpinner(io.write) : undefined;
     spin = spinner;
     spinner?.start();
+    const showStep = (s: AgentStep) => {
+      spinner?.stop();
+      ensureLine();
+      io.line(formatStep(s));
+      spinner?.start();
+    };
     try {
       const result = await runAgent({
         provider: choice.provider,
@@ -476,20 +499,45 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
           streamed = true;
           out(d);
         },
-        onStep: (s) => {
-          spinner?.stop();
-          ensureLine();
-          io.line(formatStep(s));
-          spinner?.start();
-        },
+        onStep: showStep,
         keepWorkOnError: true,
+        ...(mode === "build" && secondLookOn(home)
+          ? {
+              secondLook: (claim, checks) =>
+                takeSecondLook(
+                  {
+                    provider: chosen.provider,
+                    model: chosen.model,
+                    turn,
+                    root: sandbox.path,
+                    request: text,
+                    before: lastSaid(history),
+                    changes: () => diffSandbox(sandbox, signal, checkpoints.at(-1) ?? base),
+                    signal,
+                    contextTokens: profile.contextTokens,
+                    temperature: profile.temperature,
+                    onStep: showStep,
+                    onNotice: (said) => {
+                      spinner?.stop();
+                      ensureLine();
+                      io.line(`(${said})`);
+                      spinner?.start();
+                    },
+                  },
+                  claim,
+                  checks,
+                ),
+            }
+          : {}),
         onNotice: (text) => io.line(`(${text})`),
         pinned: () => (todos.length ? `The to-do list:\n${todos.map((t) => `- [${t.status}] ${t.text}`).join("\n")}` : ""),
         onCompact: (before, after) => io.line(`(older messages summarised: ~${before} to ~${after} tokens)`),
+        onForgotten: (messages) => forgotten.push(...messages),
       });
       spinner?.stop();
       ensureLine();
       history = result.messages.slice(1);
+      earlier = addEarlier(earlier, forgotten);
       if (!streamed && result.summary) io.line(result.summary);
       if (result.stopReason === "max_turns") io.line('(stopped after many steps. Say "continue" to go on.)');
       if (result.stopReason === "stopped") io.line("(stopped)");
@@ -498,6 +546,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       if (result.checks) io.line(describeChecks(result.checks));
       if (mode === "build") {
         const changed = await checkpoint(raw);
+        if (result.ran) checked = noteChecks(checked, await treeOf(sandbox), result.ran);
         if (changed) await showChanges();
       }
       if (io.banner && choice) {
@@ -613,11 +662,17 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       case "apply": {
         await checkpoint("before apply");
         try {
-          const r = await applySandbox(sandbox, "Annex chat session");
+          const proof = await showProof();
+          if (proof?.ask && !/^y(es)?$/i.test(((await readAnswer("Apply anyway? [y]es, [n]o: ")) ?? "n").trim())) {
+            io.line("Not applied. The changes are kept.");
+            return "ok";
+          }
+          const r = await applySandbox(sandbox, applyMessage(proof));
           io.line(r.merged ? "Applied to your repository." : "Nothing to apply.");
           sandbox = await newSandbox();
           base = await headSha(sandbox);
           checkpoints = [];
+          checked = [];
         } catch (e) {
           io.line(e instanceof Error ? e.message : String(e));
         }
@@ -628,6 +683,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         sandbox = await newSandbox();
         base = await headSha(sandbox);
         checkpoints = [];
+        checked = [];
         io.line("Discarded. Fresh working copy.");
         return "ok";
       }
@@ -644,7 +700,13 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         return "ok";
       case "clear":
         history = [];
+        earlier = [];
         io.line("Conversation cleared (your changes stay).");
+        return "ok";
+      case "second-look":
+        if (arg === "on" || arg === "off") setSecondLook(home, arg === "on");
+        else if (arg) io.line("Use /second-look on or /second-look off.");
+        io.line(`second look at code changes: ${secondLookOn(home) ? "on" : "off"}`);
         return "ok";
       case "compact": {
         if (!choice) return "ok";
@@ -652,6 +714,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         const before = estimateTokens(history);
         const compacted = await compactMessages([{ role: "system", content: "" }, ...history], async (t) => (await turn({ provider: c.provider, model: c.model, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content, 4).catch(() => null);
         if (compacted) {
+          earlier = addEarlier(earlier, history.slice(0, history.length - (compacted.length - 2)));
           history = compacted.slice(1);
           io.line(`summarised: ~${before} to ~${estimateTokens(history)} tokens`);
         } else io.line("Nothing to summarise yet.");

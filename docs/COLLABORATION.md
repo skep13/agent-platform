@@ -59,6 +59,29 @@ changes that touch the same files should be done one at a time, not in parallel.
 - The desktop window's title follows the page's.
 - Branch `oriel-harness-features` also changes `chat.ts`, `main.ts` and `server.ts`, in other lines.
 
+### 2026-12-27 · Claude · Proof before a chat's changes are applied
+
+- `packages/core/src/proof.ts`: a check's result is kept with git's hash of the files it ran on, in the saved chat (`checked`).
+  `GET /api/chats/:id/diff` has `proof`, with the words to show; the web app and both terminal chats ask when `proof.ask` is true.
+- `POST /api/chats/:id/apply` still applies without asking, so scripts keep working. The merge commit says what was checked.
+- Jobs (`tasks.ts`) don't have it yet: they show the last check in their result only.
+- Why someone would pick Oriel over Hermes or OpenClaw is in `docs/RATIONALE.md`, with sources and the date they were read.
+
+### 2026-12-26 · Claude · Ideas from five other agents, in Oriel
+
+- Branch `oriel-harness-features`, not pushed. The ranked list, what was left out and why: `docs/HARNESS-COMPARISON.md`.
+- New files: `chat-search.ts`, `earlier.ts`, `second-look.ts` (core), `line-changes.ts` (web). `runAgent` has two new hooks, `onForgotten`
+  and `secondLook`. `searchChats` moved out of `knowledge.ts` and takes one object. `remember` counts as a tool that reads other work.
+- The second look is off by default and only tested with scripted models. Next: measure it on a real local model, with and without,
+  before anyone turns it on for everybody.
+
+### 2026-12-26 · Claude · Privacy policy covers models run by online services
+
+- A model on Annex can be one that a hosted service runs. The privacy policy, the guide and the help assistant's summary now say so,
+  and name OpenRouter, which the owner is about to connect. Merge and put it live before that model is switched on.
+- `TERMS_CHANGED` is 27 December 2026, so members are asked to read it at their next sign-in. Don't put it live before that date:
+  they'd be asked every time until then, and `test_hub_shop.py` fails until midnight UTC for the same reason.
+
 ### 2026-12-24 · Claude · One bad item no longer stops Annex handing out work
 
 - A test question sent in the wrong shape made the hub's loop fail every second, before it reached the projects. Every step and every

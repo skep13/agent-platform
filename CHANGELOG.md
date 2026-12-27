@@ -16,6 +16,19 @@ change between versions. Newest first.
   computer, live, and can type, stop and answer. Each phone can be removed by itself. Your computer needs an address the phone can reach:
   the guide shows how with Tailscale.
 - **Shorter settings panels.** What is kept where is now one entry in the guide.
+- **Proof before you apply.** Oriel keeps which test or check passed together with the exact files it ran on, and shows it next to
+  **Apply**. If the files changed since, if the check failed or never ran, if tests that were already there were changed, or if
+  your own branch has moved on, it says so and asks first. An undo brings back the proof of the version it returns to. What was
+  checked is also written into the merge commit. This is for chats that edit a project; jobs show their last check in the result, as before.
+- **Notes that stay tidy.** When you tell Oriel something new, it can replace the note that is now out of date. Facts about you have
+  their own list under **Settings**, then **Memory**, apart from notes about your work.
+- **Better search of old chats.** The best match comes first, and Oriel can open the conversation around it.
+- **Long chats keep their beginning.** After older messages are summarised you can still scroll back to them, and Oriel can search them.
+  This starts with chats summarised from this version on.
+- **Skills that improve.** Oriel can suggest a change to a skill that was wrong or missed a step. You see the lines that differ, and
+  nothing changes until you approve it. Type `/learn` to have it keep what you just did.
+- **A second look at code, off by default.** Before Oriel says a code change is done, a helper that can only read compares it with what
+  you asked for. It takes longer, and we haven't measured yet how much it helps. Turn it on in **Settings**.
 
 ### Annex
 

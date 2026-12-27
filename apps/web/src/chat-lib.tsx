@@ -19,6 +19,8 @@ export interface Summary {
 }
 export type Line = { kind: "you" | "agent" | "note"; good?: boolean } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
 export type Checks = { state: "passed" | "failed" | "not_run" | "unknown"; command?: string; was?: "passed" | "failed"; after?: string };
+/** What is known to work about a chat's changes, in the core's own words. */
+export type Proof = { ask: boolean; lines: string[] };
 export type Ask = { id: string; command: string; reason: string };
 export type SharedFile = { name: string; size: number };
 

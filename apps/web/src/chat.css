@@ -163,6 +163,8 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .drop:hover { border-color: var(--orange); }
 .provider { display: flex; gap: 8px; align-items: center; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.proof { list-style: none; margin: 0; padding: 12px; display: grid; gap: 6px; background: var(--panel); border-radius: var(--r); font-size: 0.8125rem; }
+.proof.open { color: var(--orange); }
 .changed { font: 0.75rem var(--mono); }
 .diff { margin: 0; font-size: 0.7188rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 8px; overflow: auto; }
 .diff span { display: block; white-space: pre; }
@@ -380,3 +382,9 @@ html.snow :is(.rail, .topbar, .sidebar) { background: color-mix(in srgb, var(--p
 html.snow .tc-main { background: color-mix(in srgb, var(--bg) 45%, transparent); }
 @media (max-width: 720px) { html.snow .app-chat.menu-open .rail { background: var(--panel); } }
 html.snow .composer { background: transparent; }
+.note-list { display: grid; gap: 8px; }
+.note-list + .note-list { margin-top: 16px; }
+.annex .note-list textarea.field.tall { min-height: 0; height: 9rem; }
+.note-list .actions { align-items: center; }
+.proposal .diff span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-list :is(h3, p) { margin: 0; }

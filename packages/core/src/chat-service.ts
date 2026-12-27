@@ -5,6 +5,7 @@ import { isAbsolute, relative, sep } from "node:path";
 import { chatSystemPrompt, approvalKey, expandMentions, rememberable } from "./chat.js";
 import { asksEveryTime, type Tier } from "./safety.js";
 import { detectRuntime, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector } from "./containers.js";
+import { addEarlier, wholeChat } from "./earlier.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { parseArgs, runAgent, type AgentStep } from "./agent.js";
 import type { ProviderConfig } from "./config.js";
@@ -22,11 +23,13 @@ import {
   reopenSandbox,
   repoRoot,
   resetSandbox,
+  treeOf,
   type DiffResult,
   type Sandbox,
 } from "./sandbox.js";
 import { youPrompt } from "./you.js";
-import { knowledgePrompt, knowledgeTools, type ChatFilter, type ProjectMemory } from "./knowledge.js";
+import { aboutOwnerPrompt, asTyped, knowledgePrompt, knowledgeTools, learnRequest, type ProjectMemory } from "./knowledge.js";
+import type { ChatFilter } from "./chat-search.js";
 import { chatOnSharedFolder, opensOnSharedFolder } from "./shared-folder.js";
 import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
 import type { Browser } from "./browser.js";
@@ -38,7 +41,9 @@ import { startRunTool, type RunRequest } from "./run-tool.js";
 import type { SecretDesk, SecretUser } from "./secret-tools.js";
 import { HARNESS_MARK } from "./agent.js";
 import { exploreTool } from "./explore.js";
+import { lastSaid, secondLookOn, takeSecondLook } from "./second-look.js";
 import type { CheckReport } from "./harness.js";
+import { applyMessage, noteChecks, proofOf, type CheckRecord, type Proof } from "./proof.js";
 import { UntrustedGitError } from "./git-hardening.js";
 import { clip, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
@@ -167,7 +172,10 @@ interface Live {
   sandbox: Sandbox;
   base: string;
   checkpoints: string[];
+  checked: CheckRecord[];
   history: AgentMessage[];
+  /** What was said before the part that is now a summary. */
+  earlier: AgentMessage[];
   todos: TodoItem[];
   mode: Mode;
   model: Model | null;
@@ -375,7 +383,7 @@ export class ChatService {
   /** `since` is where to start following: the messages cover everything before it. */
   async get(id: string): Promise<{ chat: ChatSummary; messages: ChatMessageView[]; since: number; previews: Preview[] }> {
     const l = await this.open(id);
-    return { chat: this.summary(l), messages: this.hideIn(viewOf(l.history)), since: l.status === "idle" ? l.seq : l.turnSeq, previews: this.deps.previews?.forChat(id) ?? [] };
+    return { chat: this.summary(l), messages: this.hideIn(viewOf(wholeChat(l))), since: l.status === "idle" ? l.seq : l.turnSeq, previews: this.deps.previews?.forChat(id) ?? [] };
   }
 
   private recordingFetches(l: Live, tool: Tool): Tool {
@@ -433,11 +441,13 @@ export class ChatService {
     l.updated = saved.updated;
     l.mode = saved.branch === "" ? "plan" : saved.mode;
     l.history = saved.history;
+    l.earlier = Array.isArray(saved.earlier) ? saved.earlier : [];
     l.ownerTurns = savedOwnerTurns(saved.ownerTurns);
     l.fetched = new Map((saved.fetched ?? []).filter((u): u is string => typeof u === "string").map((u) => [u, ""]));
     l.todos = saved.todos ?? [];
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
+    l.checked = reopened ? (saved.checked ?? []) : [];
     l.data = saved.data ?? this.guard.jobLevel(undefined, true);
     l.providers = saved.providers;
     l.cloudModel = readConsent(saved.cloudModel, "chat");
@@ -455,7 +465,7 @@ export class ChatService {
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
     // Event numbers start from the clock, not 0: after a restart they carry on above the ones a page last saw, so it misses nothing.
     const seq = Date.now();
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), notes: [], takingNotes: false, always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq, turnSeq: seq, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [], fetched: new Map() };
+    return { id, sandbox, base: "", checkpoints: [], checked: [], history: [], earlier: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), notes: [], takingNotes: false, always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq, turnSeq: seq, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [], fetched: new Map() };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -624,7 +634,7 @@ export class ChatService {
     l.turnToken = byToken;
     l.notes = [];
     l.takingNotes = true;
-    const { text: expanded, attached } = expandMentions(text, this.rootOf(l), this.hide);
+    const { text: expanded, attached } = expandMentions(learnRequest(text) ?? text, this.rootOf(l), this.hide);
     if (l.title === "New chat") {
       const line = text.replace(/\s+/g, " ");
       l.title = line.length > 60 ? `${line.slice(0, 57)}…` : line;
@@ -693,8 +703,9 @@ export class ChatService {
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...bound, ...browsing, ...handing, ...running, ...(locked ? [] : this.secretTools(l, job.by))];
-    const known = [byToken ? "" : youPrompt(this.deps.home), knowledgePrompt(this.deps.home, view, project, !locked)].filter(Boolean).join("\n\n");
+    const known = [...(byToken ? [] : [youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view)]), knowledgePrompt(this.deps.home, view, project, !locked)].filter(Boolean).join("\n\n");
     const read: string[] = [];
+    const forgotten: AgentMessage[] = [];
     try {
       const jailed = l.unattended || byToken;
       const container = jailed ? await this.containerFor(l) : undefined;
@@ -725,13 +736,44 @@ export class ChatService {
           return notes;
         },
         keepWorkOnError: true,
+        ...(l.mode === "build" && !readOnlyFolder(l.sandbox) && secondLookOn(this.deps.home)
+          ? {
+              secondLook: (claim, checks) =>
+                takeSecondLook(
+                  {
+                    provider,
+                    model: model.name,
+                    turn,
+                    root: l.sandbox.path,
+                    request: [expanded, ...read].join("\n\n"),
+                    before: lastSaid(l.history),
+                    changes: async () => this.hideIn(await diffSandbox(l.sandbox, signal, l.checkpoints.at(-1) ?? l.base)),
+                    signal,
+                    contextTokens: profile.contextTokens,
+                    temperature: profile.temperature,
+                    ...(this.deps.secrets ? { hide: this.hide } : {}),
+                    onStep,
+                    onNotice: (text) => this.emit(l, { type: "notice", text }),
+                  },
+                  claim,
+                  checks,
+                ),
+            }
+          : {}),
         onNotice: (text) => this.emit(l, { type: "notice", text }),
         pinned: () => (l.todos.length ? `The to-do list:\n${l.todos.map((t) => `- [${t.status}] ${t.text}`).join("\n")}` : ""),
         onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),
+        onForgotten: (messages) => forgotten.push(...messages),
       });
       l.takingNotes = false;
+      // Together, so a turn that fails half way leaves neither a gap nor a double.
       l.history = result.messages.slice(1);
-      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label))) await this.announceChanges(l);
+      l.earlier = addEarlier(l.earlier, forgotten);
+      if (l.mode === "build" && !readOnlyFolder(l.sandbox)) {
+        const changed = await this.checkpoint(l, label);
+        if (result.ran) l.checked = noteChecks(l.checked, await treeOf(l.sandbox), result.ran);
+        if (changed) await this.announceChanges(l);
+      }
       this.keepUnreadNotes(l);
       if (result.stopReason === "model_error") this.emit(l, { type: "error", message: `${result.error ?? "The model stopped answering."} What it did so far is kept: say "continue" to carry on.` });
       else this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason, ...(result.checks ? { checks: result.checks } : {}) });
@@ -873,10 +915,12 @@ export class ChatService {
     if (readOnlyFolder(l.sandbox)) throw new ChatStateError("This folder is not a git repository, so the chat can only read it. Run git init and commit first to let it edit.", "conflict");
   }
 
-  async diff(id: string): Promise<DiffResult> {
+  /** What changed, and what is known to work about it. */
+  async diff(id: string): Promise<DiffResult & { proof: Proof | null }> {
     const l = await this.open(id);
-    if (readOnlyFolder(l.sandbox)) return { files: [], patch: "" };
-    return diffSandbox(l.sandbox, undefined, l.base).then((diff) => this.hideIn(diff), (e: unknown) => {
+    if (readOnlyFolder(l.sandbox)) return { files: [], patch: "", proof: null };
+    const look = async () => ({ ...(await diffSandbox(l.sandbox, undefined, l.base)), proof: await proofOf(l.sandbox, l.base, l.checked) });
+    return look().then((diff) => this.hideIn(diff), (e: unknown) => {
       if (e instanceof UntrustedGitError) throw new ChatStateError(e.message, "conflict");
       throw e;
     });
@@ -900,10 +944,12 @@ export class ChatService {
     this.writable(l);
     await this.checkpoint(l, "before apply");
     try {
-      const r = await applySandbox(l.sandbox, "Annex chat session");
+      const proof = this.hideIn(await proofOf(l.sandbox, l.base, l.checked));
+      const r = await applySandbox(l.sandbox, applyMessage(proof));
       l.sandbox = await this.freshSandbox(l.sandbox.repo);
       l.base = await headSha(l.sandbox);
       l.checkpoints = [];
+      l.checked = [];
       this.emit(l, { type: "changes", files: [] });
       this.persist(l);
       return r;
@@ -921,6 +967,7 @@ export class ChatService {
     l.sandbox = await this.freshSandbox(repo);
     l.base = await headSha(l.sandbox);
     l.checkpoints = [];
+    l.checked = [];
     this.emit(l, { type: "changes", files: [] });
     this.persist(l);
   }
@@ -948,6 +995,7 @@ export class ChatService {
     const l = await this.open(id);
     this.idle(l);
     l.history = [];
+    l.earlier = [];
     l.ownerTurns = [];
     this.store.remove(id);
   }
@@ -965,6 +1013,7 @@ export class ChatService {
       4,
     ).catch(() => null);
     if (!compacted) return null;
+    l.earlier = addEarlier(l.earlier, l.history.slice(0, l.history.length - (compacted.length - 2)));
     l.history = compacted.slice(1);
     const after = estimateTokens(l.history);
     this.emit(l, { type: "compact", before, after });
@@ -1002,10 +1051,12 @@ export class ChatService {
       branch: l.sandbox.branch,
       base: l.base,
       checkpoints: l.checkpoints,
+      ...(l.checked.length ? { checked: l.checked } : {}),
       provider: l.model?.provider,
       model: l.model?.name,
       mode: l.mode,
       history,
+      ...(l.earlier.length ? { earlier: l.earlier } : {}),
       todos: l.todos,
       title: l.title,
       created: l.created,
@@ -1040,7 +1091,7 @@ export function viewOf(history: AgentMessage[]): ChatMessageView[] {
   const out: ChatMessageView[] = [];
   for (const m of history) {
     if (m.role === "user" && typeof m.content === "string" && m.content.startsWith(HARNESS_MARK)) continue;
-    else if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: m.content });
+    else if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: asTyped(m.content) });
     else if (m.role === "assistant") {
       if (m.content) out.push({ role: "assistant", text: m.content });
       for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: stepLine(c) });

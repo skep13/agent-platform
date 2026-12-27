@@ -1,10 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentMessage } from "./llm.js";
 import { replaceFile } from "./replace-file.js";
 import type { TodoItem } from "./tools-extra.js";
 import type { DataLevel, ProviderRule } from "./data-policy.js";
 import type { OwnerTurn } from "./handoff.js";
+import type { CheckRecord } from "./proof.js";
 import { previewsFolder, PreviewStore } from "./previews.js";
 
 /** A chat the owner can come back to: the conversation, where its working copy was, and the model in use. */
@@ -21,6 +22,8 @@ export interface SavedSession {
   model?: string;
   mode: "plan" | "build";
   history: AgentMessage[];
+  /** What was said before the part that is now a summary, for the owner to read and the agent to search. Never sent to the model by itself. */
+  earlier?: AgentMessage[];
   todos: TodoItem[];
   title: string;
   created: string;
@@ -37,9 +40,12 @@ export interface SavedSession {
   ownerTurns?: OwnerTurn[];
   /** Pages the chat read with web_fetch, for a report's sources. */
   fetched?: string[];
+  /** Checks that ran in the working copy, each with the files it ran on. */
+  checked?: CheckRecord[];
 }
 
 const KEEP_DAYS = 60;
+export const isTooOld = (s: Pick<SavedSession, "updated">): boolean => Date.parse(s.updated) < Date.now() - KEEP_DAYS * 86_400_000;
 const SAFE_ID = /^[a-z0-9]{4,40}$/;
 
 export const newSessionId = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -70,16 +76,28 @@ export class SessionStore {
     }
   }
 
+  /** Every saved chat's id, with a stamp that changes when it is saved again. Reads no contents. */
+  stamps(): Map<string, string> {
+    const out = new Map<string, string>();
+    if (!existsSync(this.dir())) return out;
+    for (const name of readdirSync(this.dir())) {
+      const id = name.endsWith(".json") ? name.slice(0, -5) : "";
+      if (!SAFE_ID.test(id)) continue;
+      const stat = statSync(this.file(id), { throwIfNoEntry: false });
+      if (stat) out.set(id, `${stat.mtimeMs}:${stat.size}:${stat.ino}`);
+    }
+    return out;
+  }
+
   /** Newest first. Sessions untouched for a couple of months are dropped. */
   list(repo?: string): SavedSession[] {
     if (!existsSync(this.dir())) return [];
-    const cutoff = Date.now() - KEEP_DAYS * 86_400_000;
     const out: SavedSession[] = [];
     for (const name of readdirSync(this.dir())) {
       if (!name.endsWith(".json")) continue;
       const s = this.load(name.slice(0, -5));
       if (!s) continue;
-      if (Date.parse(s.updated) < cutoff) {
+      if (isTooOld(s)) {
         this.remove(s.id);
         new PreviewStore(previewsFolder(this.home)).removeChat(s.id);
         continue;
