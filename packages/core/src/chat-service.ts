@@ -17,6 +17,8 @@ import {
   applySandbox,
   commitSandbox,
   createSandbox,
+  snapshotOf,
+  takeWork,
   diffSandbox,
   headSha,
   newChatCopyId,
@@ -58,6 +60,7 @@ import { clip, createRunCommand, DEFAULT_COMMAND_POLICY, describeCall, fail, nor
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import { createPreviewTool, PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import { cloudOffer, cloudQuestion, cloudRefused, consentTo, readConsent, type CloudConsent } from "./cloud-consent.js";
+import { MOST_GOING_ON, MOST_SIDE_CHATS, MOST_STARTED, sideChatTools, sideReport, type SideChat, type SideOf, type SideState } from "./side-chats.js";
 import { TurnWatch, type TurnFacts } from "./turn-facts.js";
 import type { DataLevel, DataView, ProviderRule } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
@@ -90,6 +93,8 @@ export type ChatEvent =
   | { type: "effort"; effort: Effort | null }
   | { type: "model"; model: string }
   | { type: "handoff"; task: string; request: string }
+  /** A chat this one started, whenever its state changes. */
+  | { type: "side"; id: string; title: string; status: ChatStatus }
   | { type: "preview"; preview: Preview }
   | { type: "secret"; name: string; use: string }
   | ({ type: "budget" } & BudgetNotice);
@@ -153,6 +158,10 @@ export interface ChatSummary {
   todos: TodoItem[];
   /** What the last turn came to. */
   last?: TurnFacts;
+  /** The chat that started this one. */
+  from?: string;
+  /** The chats this one started. */
+  sides?: (SideChat & { status: ChatStatus })[];
   /** How full the model's context is, 0 to 100. */
   contextPct: number;
   data: DataLevel;
@@ -229,6 +238,17 @@ interface Live {
   earlier: AgentMessage[];
   todos: TodoItem[];
   last?: TurnFacts;
+  side?: SideOf;
+  sides: SideChat[];
+  /** What its side chats said that it has not heard yet. */
+  reports: string[];
+  /** A tool that waits for the next report. */
+  hearing?: (report: string) => void;
+  /** Counted since the owner last wrote. */
+  startedSides: number;
+  wentOn: number;
+  /** The owner stopped it: nothing makes it go on but the owner. */
+  isHalted?: true;
   mode: Mode;
   model: Model | null;
   title: string;
@@ -242,7 +262,7 @@ interface Live {
   turnBy: string;
   turnToken?: string;
   /** Messages sent while the agent works, not yet handed to it. */
-  notes: { expanded: string; text: string }[];
+  notes: { expanded: string; text: string; isReport?: true }[];
   /** The agent is still taking its steps, so a new message will be read. */
   takingNotes: boolean;
   seq: number;
@@ -496,6 +516,8 @@ export class ChatService {
       created: l.created,
       todos: l.todos,
       ...(l.last ? { last: l.last } : {}),
+      ...(l.side ? { from: l.side.from } : {}),
+      ...(l.sides.length ? { sides: l.sides.map((s) => ({ ...s, status: this.live.get(s.id)?.status ?? ("idle" as const) })) } : {}),
       contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (this.profileIn(l).contextTokens || 8192)) * 100)),
       data: this.levelOf(l),
       ...(l.providers ? { providers: l.providers } : {}),
@@ -505,7 +527,7 @@ export class ChatService {
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), ...(s.effort ? { effort: s.effort } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], ...(s.last ? { last: s.last } : {}), contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), ...(s.effort ? { effort: s.effort } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], ...(s.last ? { last: s.last } : {}), ...(s.side ? { from: s.side.from } : {}), contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -528,8 +550,11 @@ export class ChatService {
     l.fetched = new Map((saved.fetched ?? []).filter((u): u is string => typeof u === "string").map((u) => [u, ""]));
     l.todos = saved.todos ?? [];
     l.last = saved.last;
+    l.sides = saved.sides ?? [];
+    if (saved.side) l.side = { from: saved.side.from, start: saved.side.start, root: saved.side.root, ...(saved.side.taken ? { taken: saved.side.taken } : {}) };
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
+    if (!reopened && l.side) l.side = { from: l.side.from, start: l.base, root: l.base };
     l.checked = reopened ? (saved.checked ?? []) : [];
     l.data = saved.data ?? this.guard.jobLevel(undefined, true);
     l.providers = saved.providers;
@@ -554,7 +579,7 @@ export class ChatService {
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
     // Event numbers start from the clock, not 0: after a restart they carry on above the ones a page last saw, so it misses nothing.
     const seq = Date.now();
-    return { id, sandbox, base: "", checkpoints: [], checked: [], history: [], earlier: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), notes: [], takingNotes: false, always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq, turnSeq: seq, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [], fetched: new Map() };
+    return { id, sandbox, base: "", checkpoints: [], checked: [], history: [], earlier: [], todos: [], sides: [], reports: [], startedSides: 0, wentOn: 0, mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), notes: [], takingNotes: false, always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq, turnSeq: seq, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [], fetched: new Map() };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -648,6 +673,7 @@ export class ChatService {
     l.abort?.abort();
     for (const p of l.pending.values()) p.resolve("deny");
     await l.background?.stopAll();
+    await this.leaveSides(l);
     if (!readOnlyFolder(l.sandbox)) await removeSandbox(l.sandbox);
     this.live.delete(id);
     this.store.remove(id);
@@ -667,6 +693,8 @@ export class ChatService {
   private setStatus(l: Live, status: ChatStatus): void {
     l.status = status;
     this.emit(l, { type: "status", status });
+    const from = l.side && this.live.get(l.side.from);
+    if (from) this.emit(from, { type: "side", id: l.id, title: l.title, status });
   }
 
   /** Events after a number (0 for all that are kept), then live ones. Returns a function that stops listening. */
@@ -700,6 +728,9 @@ export class ChatService {
   /** The agent stopped before it read these: they stay in the conversation, and the owner is told. */
   private keepUnreadNotes(l: Live): void {
     l.takingNotes = false;
+    // Its side chats are heard in a turn of their own.
+    l.reports.push(...l.notes.filter((n) => n.isReport).map((n) => n.expanded));
+    l.notes = l.notes.filter((n) => !n.isReport);
     const unread = this.takeNotes(l);
     if (!unread.length) return;
     for (const content of unread) l.history.push({ role: "user", content });
@@ -708,6 +739,13 @@ export class ChatService {
 
   async send(id: string, rawText: string, by = OWNER_NAME, byToken?: string, during = false): Promise<void> {
     const l = await this.open(id);
+    // Written by hand, so what comes of it is between this chat and whoever wrote.
+    if (l.side && by === OWNER_NAME) delete l.side.isAwaited;
+    return this.sendTo(l, rawText, by, byToken, during);
+  }
+
+  /** `via`: from another chat and not from the owner. Nothing in it counts as the owner's word. */
+  private async sendTo(l: Live, rawText: string, by: string, byToken?: string, during = false, via?: "request" | "report"): Promise<void> {
     if (during && l.takingNotes && l.abort?.signal.aborted === false) return this.addNote(l, rawText, by, byToken);
     if (l.status !== "idle") throw new ChatStateError("The agent is still working on the last message.", "conflict");
     const text = this.hide(rawText.trim());
@@ -729,7 +767,13 @@ export class ChatService {
     l.turnToken = byToken;
     l.notes = [];
     l.takingNotes = true;
-    const { text: expanded, attached } = expandMentions(learnRequest(text) ?? text, this.rootOf(l), this.hide);
+    const { text: expanded, attached } = via ? { text, attached: [] } : expandMentions(learnRequest(text) ?? text, this.rootOf(l), this.hide);
+    if (!via) {
+      l.startedSides = 0;
+      l.wentOn = 0;
+      delete l.isHalted;
+      for (const content of l.reports.splice(0)) l.history.push({ role: "user", content });
+    }
     if (l.title === "New chat") {
       const line = text.replace(/\s+/g, " ");
       l.title = line.length > 60 ? `${line.slice(0, 57)}…` : line;
@@ -739,13 +783,14 @@ export class ChatService {
     delete l.last;
     l.updated = new Date().toISOString();
     this.setStatus(l, "running");
-    this.emit(l, { type: "user", text, attached });
+    if (via !== "report") this.emit(l, { type: "user", text, attached });
     // A list that was finished belongs to the last request.
     if (l.todos.length && l.todos.every((t) => t.status === "done")) this.setTodos(l, []);
-    if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
+    if (by === OWNER_NAME && !via) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
     // Saved before any work: if the core dies now, the message and the working copy are still there. The end of the turn saves over this.
     this.persist(l, [...l.history, { role: "user", content: expanded }, { role: "assistant", content: CUT_OFF }]);
-    void this.askBeforeCloud(l, model, job, (agreed) => !provider ? this.accountTurn(l, model, expanded, text, agreed) : this.runTurn(l, provider, model, expanded, text, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
+    const label = via === "report" ? "went on after its side chats" : text;
+    void this.askBeforeCloud(l, model, job, (agreed) => !provider ? this.accountTurn(l, model, expanded, label, agreed) : this.runTurn(l, provider, model, expanded, label, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
   }
 
   /** Reading looks at the real folder, so uncommitted files are seen, until there is work in the copy. */
@@ -782,6 +827,144 @@ export class ChatService {
     const at = (l.accountSession?.seen ?? 0) - 1;
     if (at >= 0 && l.history[at]?.content !== history[at]?.content) delete l.accountSession;
     l.history = history;
+  }
+
+  // ---- side chats
+
+  private isWorking = (s: SideChat): boolean => (this.live.get(s.id)?.status ?? "idle") !== "idle";
+
+  /** Only for the owner's own work on a project: a side chat's changes need a copy to live in. */
+  private sideTools(l: Live, actor: string): Tool[] {
+    if (l.side || l.unattended || readOnlyFolder(l.sandbox) || this.causedByToken(l, actor)) return [];
+    const mine = (id: string): Live => {
+      const side = l.sides.some((s) => s.id === id) ? this.live.get(id) : undefined;
+      if (!side) throw new Error("That side chat is not open any more.");
+      return side;
+    };
+    return sideChatTools({
+      isAuto: () => l.auto === true && l.mode === "build",
+      start: (title, request) => this.startSide(l, title, request),
+      list: () => l.sides.map((s): SideState => ({ ...s, state: { idle: "done", running: "working", waiting: "waiting for the owner" }[this.live.get(s.id)?.status ?? "idle"] as SideState["state"] })),
+      wait: (seconds, signal) =>
+        new Promise((resolve) => {
+          const end = (report: string | null) => (clearTimeout(timer), signal?.removeEventListener("abort", stop), delete l.hearing, resolve(report));
+          const stop = () => end(null);
+          const timer = setTimeout(stop, seconds * 1000);
+          signal?.addEventListener("abort", stop, { once: true });
+          l.hearing = end;
+        }),
+      tell: async (id, text) => {
+        const side = mine(id);
+        if (side.status !== "idle") throw new Error("It is still working. Wait until it is done.");
+        if (l.sides.filter(this.isWorking).length >= MOST_SIDE_CHATS) throw new Error(`${MOST_SIDE_CHATS} side chats are working already.`);
+        if (++l.startedSides > MOST_STARTED) throw new Error("That is enough side chats for one request. Finish what is left here.");
+        side.side!.isAwaited = true;
+        delete side.isHalted;
+        await this.sendTo(side, text, OWNER_NAME, undefined, false, "request");
+      },
+      take: async (id) => {
+        const side = mine(id);
+        if (side.status !== "idle") throw new Error("It is still working. Wait until it is done.");
+        return this.takeSide(l, side);
+      },
+      stop: (id) => mine(id).abort?.abort(),
+    });
+  }
+
+  private async startSide(l: Live, title: string, request: string): Promise<SideChat> {
+    if (l.sides.filter(this.isWorking).length >= MOST_SIDE_CHATS) throw new Error(`${MOST_SIDE_CHATS} side chats are working already. Wait for one, or do this part yourself.`);
+    if (l.startedSides >= MOST_STARTED) throw new Error("That is enough side chats for one request. Finish what is left here.");
+    l.startedSides++;
+    const start = await snapshotOf(l.sandbox);
+    const sandbox = await createSandbox(l.sandbox.repo, newChatCopyId(), this.deps.sandboxDir, undefined, start);
+    const side = this.blank(newSessionId(), sandbox, title, new Date().toISOString());
+    // The same rights as the chat that asked for it, never more.
+    Object.assign(side, { model: l.model, mode: l.mode, data: l.data, by: l.by, base: start, onSharedFolder: l.onSharedFolder });
+    if (l.auto) side.auto = true;
+    if (l.effort) side.effort = l.effort;
+    if (l.providers) side.providers = l.providers;
+    if (l.cloudModel) side.cloudModel = l.cloudModel;
+    if (l.project !== undefined) side.project = l.project;
+    // What the owner said, for the safety check. The request is the model's, so it isn't among them.
+    side.ownerTurns = [...l.ownerTurns];
+    side.side = { from: l.id, start, root: l.base, isAwaited: true };
+    this.live.set(side.id, side);
+    const chat = { id: side.id, title };
+    l.sides = [...l.sides, chat];
+    try {
+      await this.sendTo(side, request, OWNER_NAME, undefined, false, "request");
+    } catch (e) {
+      l.sides = l.sides.filter((s) => s.id !== side.id);
+      this.live.delete(side.id);
+      await removeSandbox(sandbox);
+      throw e;
+    }
+    return chat;
+  }
+
+  /** What a side chat did since it was last taken, on top of what this chat has. */
+  private async takeSide(l: Live, side: Live): Promise<string[]> {
+    const of = side.side!;
+    if (l.mode === "plan") throw new Error("This chat is in Read only, so it can't take changes.");
+    const to = await headSha(side.sandbox);
+    const files = await takeWork(l.sandbox, side.sandbox, of.taken ?? of.start);
+    of.taken = to;
+    this.persist(side);
+    return files;
+  }
+
+  /** After a turn: whoever waits for this chat hears of it, and it hears of the ones it waits for. */
+  private async turnOver(l: Live): Promise<void> {
+    const from = l.side?.isAwaited ? this.live.get(l.side.from) : undefined;
+    if (l.side) delete l.side.isAwaited;
+    if (from) {
+      const said = l.history.at(-1);
+      const report = this.hide(sideReport({ id: l.id, title: l.title }, said?.role === "assistant" ? (said.content ?? "") : "", l.last));
+      if (from.hearing) from.hearing(report);
+      else if (from.takingNotes && from.abort?.signal.aborted === false) {
+        if (from.steer?.(report)) from.history.push({ role: "user", content: report });
+        else from.notes.push({ expanded: report, text: report, isReport: true });
+      } else from.reports.push(report);
+      await this.goOn(from);
+    }
+    await this.goOn(l);
+  }
+
+  /** A chat that finished before its side chats did goes on once all of them are done. */
+  private async goOn(l: Live): Promise<void> {
+    if (l.status !== "idle" || !l.reports.length || l.isHalted || this.live.get(l.id) !== l || l.sides.some(this.isWorking)) return;
+    if (l.wentOn >= MOST_GOING_ON) return this.emit(l, { type: "notice", text: 'Its side chats are done, but it has gone on by itself often enough. Say "continue" and it will.' });
+    l.wentOn++;
+    const reports = l.reports.splice(0);
+    await this.sendTo(l, reports.join("\n\n"), OWNER_NAME, undefined, false, "report").catch((e: unknown) => {
+      l.reports.unshift(...reports);
+      this.emit(l, { type: "notice", text: `Its side chats are done, but it could not go on: ${e instanceof Error ? e.message : String(e)}` });
+    });
+  }
+
+  private haltSides(l: Live): void {
+    for (const s of l.sides) {
+      const side = this.live.get(s.id);
+      if (side?.side) delete side.side.isAwaited;
+      side?.abort?.abort();
+    }
+  }
+
+  /** Before a chat goes: the ones it started stay, as chats of their own that show all their work. */
+  private async leaveSides(l: Live): Promise<void> {
+    this.haltSides(l);
+    const from = l.side && (this.live.get(l.side.from) ?? null);
+    if (from) {
+      from.sides = from.sides.filter((s) => s.id !== l.id);
+      this.persist(from);
+    }
+    for (const s of l.sides) {
+      const side = await this.open(s.id).catch(() => null);
+      if (!side?.side) continue;
+      side.base = side.side.root;
+      delete side.side;
+      this.persist(side);
+    }
   }
 
   private setTodos(l: Live, items: TodoItem[]): void {
@@ -821,7 +1004,7 @@ export class ChatService {
     const { view, project, locked, bound } = this.ownersTools(l, job, undefined, true);
     const others = this.deps.extraTools?.(view, l.unattended) ?? [];
     const watch = new TurnWatch(true);
-    const own = [createTodoTool((items) => ((watch.isListed = true), this.setTodos(l, items))), ...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
+    const own = [createTodoTool((items) => ((watch.isListed = true), this.setTodos(l, items))), ...this.sideTools(l, job.by), ...bound, ...(l.mode === "plan" ? others.filter((t) => READ_ONLY.has(t.spec.name)) : others)];
     const toolNames = own.map((t) => t.spec.name).join(" ");
     const place = this.kindOf(l) === "chat" ? "You are in the owner's folder of shared files, and help with anything they ask: their files, their machines, their home, the web. When you change code that has tests, add one for the change and run them. When code and data disagree, fix the code: other things may read the data, so rewrite it only when that is what was asked." : "You are in a copy of the owner's project. Find the cause, fix the same mistake elsewhere too, and run the project's tests.";
     const system = [`You are ${this.deps.name ?? DEFAULT_CONFIG.brand.name}, the owner's agent. ${place} ${MAY[may]}${l.mode === "plan" ? "" : NEEDS_NETWORK[account] ?? ""} Before you say you can't do or reach something, look for a skill that fits and load it with use_skill: skills say how the owner's own machines and services are reached. For work of three steps or more, keep the list the owner sees with todo_write: send it before you begin, and again each time a step is done.`, youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view), knowledgePrompt(this.deps.home, view, project, !locked), projectNotes(account, root)].filter(Boolean).join("\n\n");
@@ -890,6 +1073,7 @@ export class ChatService {
       l.abort = null;
       this.persist(l);
       this.setStatus(l, "idle");
+      void this.turnOver(l);
     }
   }
 
@@ -924,7 +1108,7 @@ export class ChatService {
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...bound, ...browsing, ...handing, ...running, ...(locked ? [] : this.secretTools(l, job.by))];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...this.sideTools(l, job.by), ...bound, ...browsing, ...handing, ...running, ...(locked ? [] : this.secretTools(l, job.by))];
     const known = [...(byToken ? [] : [youPrompt(this.deps.home), aboutOwnerPrompt(this.deps.home, view)]), knowledgePrompt(this.deps.home, view, project, !locked)].filter(Boolean).join("\n\n");
     const read: string[] = [];
     const forgotten: AgentMessage[] = [];
@@ -1020,6 +1204,7 @@ export class ChatService {
       l.abort = null;
       this.persist(l);
       this.setStatus(l, "idle");
+      void this.turnOver(l);
     }
   }
 
@@ -1144,8 +1329,10 @@ export class ChatService {
   stop(id: string): void {
     const l = this.live.get(id);
     if (!l) throw new ChatStateError("No such chat.", "not_found");
-    if (!l.abort) throw new ChatStateError("Nothing is running.", "conflict");
-    l.abort.abort();
+    if (!l.abort && !l.sides.some(this.isWorking)) throw new ChatStateError("Nothing is running.", "conflict");
+    l.isHalted = true;
+    this.haltSides(l);
+    l.abort?.abort();
   }
 
   // ---- changes
@@ -1196,6 +1383,8 @@ export class ChatService {
     const l = await this.open(id);
     this.idle(l);
     this.writable(l);
+    if (l.side) return this.applyToFrom(l);
+    if (l.sides.some(this.isWorking)) throw new ChatStateError("A side chat is still working. Wait for it, or stop it.", "conflict");
     await this.checkpoint(l, "before apply");
     try {
       const proof = this.hideIn(await proofOf(l.sandbox, l.base, l.checked));
@@ -1212,6 +1401,20 @@ export class ChatService {
     }
   }
 
+  /** A side chat's work goes to the chat that started it, never past it into the project. */
+  private async applyToFrom(l: Live): Promise<{ merged: boolean }> {
+    const from = await this.open(l.side!.from);
+    this.idle(from);
+    try {
+      const files = await this.takeSide(from, l);
+      if (files.length && (await this.checkpoint(from, `took ${l.title}`))) await this.announceChanges(from);
+      this.persist(from);
+      return { merged: files.length > 0 };
+    } catch (e) {
+      throw new ChatStateError(e instanceof Error ? e.message : String(e), "conflict");
+    }
+  }
+
   async discard(id: string): Promise<void> {
     const l = await this.open(id);
     this.idle(l);
@@ -1220,6 +1423,7 @@ export class ChatService {
     await removeSandbox(l.sandbox);
     l.sandbox = await this.freshSandbox(repo);
     l.base = await headSha(l.sandbox);
+    if (l.side) l.side = { from: l.side.from, start: l.base, root: l.base };
     l.checkpoints = [];
     l.checked = [];
     this.emit(l, { type: "changes", files: [] });
@@ -1331,6 +1535,8 @@ export class ChatService {
       ...(l.earlier.length ? { earlier: l.earlier } : {}),
       todos: l.todos,
       ...(l.last ? { last: l.last } : {}),
+      ...(l.side ? { side: l.side } : {}),
+      ...(l.sides.length ? { sides: l.sides } : {}),
       title: l.title,
       created: l.created,
       updated: (l.updated = new Date().toISOString()),

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Effort } from "@agent-platform/registry";
 import type { AgentMessage } from "./llm.js";
 import { replaceFile } from "./replace-file.js";
+import type { SideChat, SideOf } from "./side-chats.js";
 import type { TurnFacts } from "./turn-facts.js";
 import type { TodoItem } from "./tools-extra.js";
 import type { DataLevel, ProviderRule } from "./data-policy.js";
@@ -45,6 +46,9 @@ export interface SavedSession {
   todos: TodoItem[];
   /** What the last turn came to. */
   last?: TurnFacts;
+  /** The chat that started this one, and the ones this one started. */
+  side?: SideOf;
+  sides?: SideChat[];
   title: string;
   created: string;
   updated: string;
