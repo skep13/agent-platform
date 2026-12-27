@@ -30,6 +30,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
         with: { toolchain: stable, targets: aarch64-linux-android }
       - run: npm ci
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/mobile/src-tauri/gen/android/**/*.gradle*', 'apps/mobile/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Fetch Gradle and its plugins, again when the site is busy
+        working-directory: apps/mobile/src-tauri/gen/android/buildSrc
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          for wait in 20 60 120 0; do
+            ../gradlew --no-daemon dependencies > /dev/null && exit 0
+            sleep "$wait"
+          done
+          exit 1
       - name: Build an APK signed with a key made for this run
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64" NDK_HOME="$ANDROID_NDK_LATEST_HOME"

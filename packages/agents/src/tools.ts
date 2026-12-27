@@ -81,7 +81,7 @@ export function normalizeArgs(tool: string, args: Record<string, unknown>): Reco
 
 /** A short line for the timeline: the tool and its main argument. */
 export function describeCall(name: string, args: Record<string, unknown>): string {
-  const key = ["command", "path", "url", "query", "pattern", "name", "text", "note", "open", "id"].find((k) => typeof args[k] === "string" && (args[k] as string).trim());
+  const key = ["command", "path", "url", "query", "pattern", "name", "title", "text", "note", "open", "id"].find((k) => typeof args[k] === "string" && (args[k] as string).trim());
   const main = key ? (args[key] as string).replace(/\s+/g, " ").trim() : "";
   return clip(`${name}${main ? ` ${main}` : ""}`, 160);
 }

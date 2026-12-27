@@ -73,6 +73,7 @@ describe("a chat that starts another", () => {
     expect(view.messages[0]).toMatchObject({ role: "user", text: "Do the b part" });
     // The report is for the model. It is not shown, or counted, as something the owner said.
     expect((await w.chats.get(w.id)).messages.filter((m) => m.role === "user").map((m) => m.text)).toEqual(["Do both"]);
+    expect(w.events).toContainEqual({ type: "notice", text: "Its side chats are done, so it goes on." });
     expect(w.events.filter((e) => e.type === "side").map((e) => e.type === "side" && e.status)).toEqual(["running", "idle"]);
     await w.chats.apply(w.id);
     expect(readFileSync(join(w.dir, "a.md"), "utf8") + readFileSync(join(w.dir, "b.md"), "utf8")).toBe("a, by the main chat\nb, by the side chat\n");
@@ -125,7 +126,8 @@ describe("a chat that starts another", () => {
     free();
     await w.settled(2);
     // Heard together, in one turn.
-    expect(w.seen.at(-1)!.at(-1)!.content).toMatch(/"1"[\s\S]*"2"[\s\S]*"3"/);
+    // In the order they finished, which is not always the order they started.
+    for (const title of ["1", "2", "3"]) expect(w.seen.at(-1)!.at(-1)!.content).toContain(`("${title}") ended its turn`);
   });
 
   it("stops with the others when the owner stops it, and stays stopped", async () => {

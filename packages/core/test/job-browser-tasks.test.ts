@@ -202,6 +202,7 @@ describe.runIf(Boolean(findChrome()))("a job with a browser, with real Chrome", 
 
   const STOPPED_WITHIN_MS = 1_000;
   const LATER_MS = 1_500;
+  const ON_ITS_WAY_MS = 250;
   const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
   const isGone = () => processesWith(PROFILES).length === 0;
   const expectNothingMore = async (env: Awaited<ReturnType<typeof real>>, id: string, stop: () => unknown) => {
@@ -209,6 +210,8 @@ describe.runIf(Boolean(findChrome()))("a job with a browser, with real Chrome", 
     await stop();
     await until(isGone, "Chrome to be gone", STOPPED_WITHIN_MS);
     expect(Date.now() - stoppedAt).toBeLessThan(STOPPED_WITHIN_MS);
+    // What Chrome had sent before it ended can still be on its way to the server.
+    await pause(ON_ITS_WAY_MS);
     const [sent, questions] = [env.outside.asked.length, events(env.tasks.get(id)!, "approval").length];
     await pause(LATER_MS);
     expect(env.outside.asked).toHaveLength(sent);

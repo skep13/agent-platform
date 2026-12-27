@@ -42,7 +42,7 @@ code.
 |---|---|---|---|
 | Anthropic (Claude Pro/Max) | ✅ through your own Claude Code | Anthropic's Claude Code CLI, installed and signed in by you, runs your jobs as a worker, as Narwhal already does. Watch Anthropic's terms for automated (`claude -p`) use on a subscription, which changed several times in 2026. | ✅ API key or `ant auth login` (a Claude Console account) |
 | OpenAI (ChatGPT Plus/Pro) | ✅ through "Sign in with ChatGPT" or your Codex CLI | The same sign-in OpenAI's Codex CLI uses, as opencode offers; personal use only. | ✅ |
-| Google (Google AI Pro/Ultra) | ❌ | Gemini CLI reportedly stopped serving subscription sign-ins, Antigravity's consumer terms reportedly forbid running it inside other software, and people report Google account suspensions for using subscription sign-ins in third-party tools. Jules (Google's own agent, with its own API) is the only official route, and may be closing. | ✅ AI Studio or Vertex AI |
+| Google (Google AI plans) | Not built | Gemini CLI no longer takes personal plans; Google moved them to its Antigravity CLI (`agy`). Read on 2026-12-27, [its terms](https://antigravity.google/terms) allow another app's interface on the unmodified CLI, each person with their own sign-in. They forbid taking the sign-in out of it, using it as a plain model feed and sharing a plan. Free and student plans have low limits. | ✅ AI Studio or Vertex AI |
 
 **Never:**
 

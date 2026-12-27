@@ -794,7 +794,8 @@ export class ChatService {
     delete l.last;
     l.updated = new Date().toISOString();
     this.setStatus(l, "running");
-    if (via !== "report" && via !== "checks") this.emit(l, { type: "user", text, attached });
+    if (via === "report") this.emit(l, { type: "notice", text: "Its side chats are done, so it goes on." });
+    else if (via !== "checks") this.emit(l, { type: "user", text, attached });
     // A list that was finished belongs to the last request.
     if (l.todos.length && l.todos.every((t) => t.status === "done")) this.setTodos(l, []);
     if (by === OWNER_NAME && !via) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });

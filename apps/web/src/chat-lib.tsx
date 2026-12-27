@@ -45,7 +45,7 @@ export function sidesLine(sides: SideChat[]): string {
   const waiting = sides.filter((s) => s.status === "waiting").length;
   const working = sides.filter((s) => s.status === "running").length;
   const said = [...(waiting ? [`${waiting} ${waiting === 1 ? "needs" : "need"} you`] : []), ...(working ? [`${working} working`] : [])];
-  return `Side chats: ${said.join(", ") || (sides.length === 1 ? "done" : `all ${sides.length} done`)}`;
+  return `Side chats: ${said.join(", ") || `${sides.length} done`}`;
 }
 
 /** The chat a link opens: "#chat/ID". */

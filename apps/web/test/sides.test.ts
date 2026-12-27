@@ -33,7 +33,7 @@ describe("Chat and Code", () => {
   it("says what the steps, side chats and pull request are at", () => {
     expect(stepsLine([{ text: "Read", status: "done" }, { text: "Test", status: "doing" }])).toBe("Steps 1 of 2: Test");
     expect(sidesLine([{ id: "a", title: "A", status: "waiting" }, { id: "b", title: "B", status: "running" }])).toBe("Side chats: 1 needs you, 1 working");
-    expect(sidesLine([{ id: "a", title: "A", status: "idle" }, { id: "b", title: "B", status: "idle" }])).toBe("Side chats: all 2 done");
+    expect(sidesLine([{ id: "a", title: "A", status: "idle" }, { id: "b", title: "B", status: "idle" }])).toBe("Side chats: 2 done");
     expect(pullLine({ slug: "a/b", number: 9, url: "", ci: "failing", state: "open", failing: [], fixes: false })).toBe("PR 9 · checks failed");
     expect(linkedChat("#chat/abc123")).toBe("abc123");
     expect(linkedChat("#chat/../x")).toBeNull();
