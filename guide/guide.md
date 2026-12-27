@@ -214,7 +214,21 @@ If you've set up the `annex` command, `annex doctor` checks the whole install.
 ### How do I tell Oriel about me?
 Also: profile name call me nickname personal preferences style tone about answer short
 
-Open **Settings**, then **Your profile**. You can set your name, what it should call you, what you do and how it should answer. It is kept on your computer, and sent with your chats to the model that answers them. For single facts, say "remember that…" in a chat instead.
+Open **Settings**, then **Your profile**. You can set your name, what it should call you, what you do and how it should answer. For single facts, say "remember that…" in a chat instead.
+
+### Can I give Oriel its own name and picture?
+
+Also: rename agent name logo avatar profile picture pfp icon customise customize personalise personalize brand change reset default
+
+Yes. Open **Settings**, then the entry with your agent's name, or type `/look`.
+
+- **Name:** it uses the name for itself, and it is shown in the app, in the terminal, and in the messages it sends you on Telegram and Discord.
+- **Picture:** it is beside the agent's messages in the app.
+- **Logo:** it is in the sidebar, on the start screen and in the browser tab. The terminal shows a small version of it.
+
+Use a PNG, JPEG, WebP, GIF or SVG. It is made into a small square, so animations become still. To undo it, choose **Remove** beside an image, or **Go back to Oriel** for everything.
+
+The commands, the settings files and this guide still say Oriel or `annex`. An app you already put on your phone's home screen may keep its old name and icon until you add it again.
 
 ### How does Oriel update itself?
 Also: upgrade version new release automatic auto github
@@ -233,7 +247,27 @@ tasks:
   workspace: ~/code/my-project
 ```
 
-Then choose the project beside the message box when you start a chat. Oriel edits a copy. Type `/diff` to see what changed, `/undo` to take back the last change, `/apply` to put the rest in your own files, or `/discard` to throw it all away.
+Then choose the project from the folder button under the message box. Oriel edits a copy. Type `/diff` to see what changed, `/undo` to take back the last change, `/apply` to put the rest in your own files, or `/discard` to throw it all away.
+
+### How do I open a folder in Oriel?
+Also: attach folder directory open project upload drag drop work in place
+
+Choose the folder button under the message box, then **Open a folder**. Or type `/folder`. Go to the folder and choose **Open**. Oriel uses it where it is, so nothing is uploaded or copied into Oriel.
+
+- In a Git repository Oriel can edit. It works on its own copy, and `/apply` puts the changes in your files.
+- In any other folder it can only read.
+
+A chat stays in the folder it started in, so choosing another folder starts a new chat. Your home folder as a whole and hidden folders can't be opened. This works on the computer Oriel runs on, not from your phone. For single files, choose **Files** or drop them on the page.
+
+### How much can the model remember, and does it think?
+Also: context window tokens full percent thinking reasoning mode model menu
+
+Choose the model button under the message box. **Context** is how full the chat is, and how much Oriel gives that model at once. Older messages are summarised before it is full. **Thinking** says whether the model reasoned before its last few replies. You turn thinking on or off on the model's own server, not in Oriel.
+
+### Where does Oriel keep my things?
+Also: privacy private data sent stored who can see telegram discord key secrets profile
+
+Your chats, profile, memory, pictures and keys stay on the computer Oriel runs on. Your name, what it remembers and your chats go to the model that answers: on your own computer they stay there, and with a service such as OpenAI they are sent to that service. If you use Telegram or Discord, those messages pass through their servers. Your agent's name and logo show on the sign-in page. Its picture shows only after signing in.
 
 ### What can I type in a chat?
 Also: commands slash shortcuts plan mode model stop help

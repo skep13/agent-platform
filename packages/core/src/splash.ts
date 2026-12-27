@@ -1,5 +1,5 @@
 import { DEFAULT_CONFIG } from "./config.js";
-import { glyphsFor } from "./letters.js";
+import { canSpell, glyphsFor } from "./letters.js";
 
 /**
  * The start-up art: Oriel's Oriole beside the name (brand.name) in block letters, drawn with half-block
@@ -64,10 +64,14 @@ const word = (name: string): string[] => {
   return Array.from({ length: 6 }, (_, r) => glyphs.map((g) => (r < 5 ? g[r]! : ".".repeat(g[0]!.length))).join("."));
 };
 
-/** Six lines: the Oriole on the left, the name beside it. Colour is optional so logs stay plain. */
-export function splashLines(colour: boolean, name = DEFAULT_NAME): string[] {
-  const bird = halfBlocks(ORIOLE, colour);
-  const letters = halfBlocks(word(name), colour);
+/**
+ * Six lines: the logo on the left, the name beside it. Colour is optional so logs stay plain. `art` is the owner's
+ * own logo; without one it is the Oriole, and with null (a logo that can't be drawn here) the name stands alone.
+ */
+export function splashLines(colour: boolean, name = DEFAULT_NAME, art?: string[] | null): string[] {
+  const letters = canSpell(name) ? halfBlocks(word(name), colour) : [colour ? `\x1b[1m${name}\x1b[0m` : name];
+  if (art === null) return letters;
+  const bird = art ?? halfBlocks(ORIOLE, colour);
   const offset = Math.floor((bird.length - letters.length) / 2);
   return bird.map((line, i) => {
     const n = letters[i - offset];

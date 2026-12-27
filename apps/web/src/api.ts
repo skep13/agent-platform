@@ -1,3 +1,4 @@
+import { learnLook } from "./look";
 import type { Preview } from "./preview-pane";
 
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -177,6 +178,10 @@ export interface Model {
   score: number;
   scores: Partial<Record<Skill, number>>;
   online: boolean;
+  /** How much of a chat it is given at once. This and `thinks` are missing on older cores. */
+  contextTokens?: number;
+  /** Whether its replies held reasoning. Missing until it has answered. */
+  thinks?: boolean;
   usage?: { enabled: boolean; reason: string | null };
 }
 
@@ -193,6 +198,9 @@ export type Slots = Record<Role, string | null>;
 
 export interface Info {
   name: string;
+  /** Missing on older cores. */
+  picture?: string | null;
+  logo?: string | null;
   version: string;
   auth: "token" | "off";
   /** False when the core has no folder to chat in (tasks.workspace); missing on older cores. */
@@ -365,7 +373,11 @@ export const api = {
   makeShare: (item: SharedItem, days: number) => postJson<{ share: Share; url: string; reach: ShareReach }>("/api/shares", { ...item, days }),
   revokeShare: (id: string) => fetch(`/api/shares/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<{ ok: true }>),
   logout: () => post<{ ok: true }>("/api/logout"),
-  info: () => fetch("/api/info").then(json<Info>),
+  info: () =>
+    fetch("/api/info").then(json<Info>).then((info) => {
+      learnLook(info); // whichever page asks, the name and logo are up to date everywhere
+      return info;
+    }),
   models: () => fetch("/api/models").then(json<{ models: Model[]; slots: Slots }>),
   refreshModels: () =>
     fetch("/api/models/refresh", { method: "POST" }).then(

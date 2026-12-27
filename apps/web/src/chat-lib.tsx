@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Unauthorized } from "./api";
+import { DEFAULT_NAME } from "./look.js";
 import { Icon, toolLook } from "./tool-look.js";
 
 export interface Summary {
@@ -46,9 +47,6 @@ export function dayOf(at: string): string {
   const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : d.toLocaleDateString([], { month: "long", year: "numeric" });
 }
-
-/** The name used until /api/info answers: the same default as brand.name in the core. */
-export const DEFAULT_NAME = "Oriel";
 
 /**
  * Block letters for the name, the same as the terminal's (packages/core/src/letters.ts; a test
@@ -97,9 +95,18 @@ export const LETTERS: Record<string, string[]> = {
 const BANDS = ["var(--ink)", "var(--ink)", "var(--ink)", "var(--accent-base)", "var(--accent-base)"];
 const LETTER_GAP = 1;
 
-/** The app's name in block letters: text colour on top, teal below. */
+const LONGEST = 14;
+
+/** The name's letters if they all have a glyph and fit, as in the terminal (letters.ts there); null for one better shown as text. */
+export function spelled(name: string): string[][] | null {
+  const letters = [...name.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase()];
+  return letters.length <= LONGEST && letters.every((ch) => ch in LETTERS) ? letters.map((ch) => LETTERS[ch]!) : null;
+}
+
+/** The app's name in block letters: text colour on top, teal below. A name they can't write is plain text. */
 export function Wordmark({ name = DEFAULT_NAME }: { name?: string }) {
-  const glyphs = [...name.toUpperCase()].map((ch) => LETTERS[ch] ?? LETTERS[" "]!);
+  const glyphs = spelled(name);
+  if (!glyphs) return <strong className="wordname">{name}</strong>;
   const edges = glyphs.map((_, i) => glyphs.slice(0, i).reduce((edge, g) => edge + g[0]!.length + LETTER_GAP, 0));
   const width = Math.max(1, glyphs.reduce((w, g) => w + g[0]!.length + LETTER_GAP, -LETTER_GAP));
   return (

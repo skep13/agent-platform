@@ -202,7 +202,7 @@ export function Messaging({ fail }: Props) {
   if (!s) return null;
   return (
     <>
-      <p className="dim">Message the agent from Telegram. Your messages and its answers pass through Telegram's servers.</p>
+      <p className="dim">Message the agent from Telegram.</p>
       {s.error && <p className="notice">{s.error}</p>}
       {!s.configured ? (
         <form
@@ -416,7 +416,7 @@ export function DiscordSetup({ fail }: Props) {
   };
   return (
     <>
-      <p className="dim">Message the bot to talk to the agent. Jobs that ask first send you a direct message; react ✅ or ❌ within 15 minutes. Results can be sent here too. Your messages and its answers pass through Discord's servers.</p>
+      <p className="dim">Message the bot to talk to the agent. Jobs that ask first send you a direct message; react ✅ or ❌ within 15 minutes. Results can be sent here too.</p>
       {s.error && <p className="notice">{s.error}</p>}
       {s.configured ? (
         <>

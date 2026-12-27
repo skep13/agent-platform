@@ -5,6 +5,15 @@ change between versions. Newest first.
 
 ## Unreleased
 
+### Oriel
+
+- **Make it your own.** Give your agent a name, a picture and a logo under **Settings**, or with `/look` in a chat. They show in the app, the browser
+  tab and the terminal, and the agent uses the name for itself. One button goes back to Oriel's. Commands and settings files keep their names.
+- **Open a folder** from the button under the message box, or with `/folder`. Oriel uses it where it is, with nothing to upload. It can edit
+  in a Git repository and read anywhere else.
+- **The model button** shows how full the chat is and whether the model thinks, next to the models you can change to.
+- **Shorter settings panels.** What is kept where is now one entry in the guide.
+
 ### Annex
 
 - **You don't need a model of your own while Annex is being tested.** Create an account and start a project, and members' models do the work.

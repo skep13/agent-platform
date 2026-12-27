@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { Face, Mark, useLook } from "./look";
+import { LookPanel } from "./look-panel";
+import { ModelMenu } from "./model-menu";
 import { ModelsPanel } from "./models-panel";
+import { FolderPicker, PlaceMenu, recentFolders, rememberFolder } from "./place";
 import { UpdatesPanel } from "./updates-panel";
 import { initialOf, YouPanel } from "./you-panel";
 import { Settings, SETTINGS_PANELS, type SettingsPanel } from "./settings-panel";
@@ -7,7 +11,7 @@ import { blocksOf, doingNow, Steps } from "./steps";
 import { Icon } from "./tool-look";
 import { Working } from "./working";
 import { api, type Info, type Model } from "./api";
-import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
+import { Answer, call, checkedLine, dayOf, Diff, folderName, size, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { Secrets } from "./secrets-panel";
@@ -17,8 +21,8 @@ import { PairPhone } from "./pair-phone";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = SettingsPanel | "settings" | "files" | "changes" | "preview" | null;
-const TITLES = { settings: "Settings", you: "Your profile", updates: "Updates", preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone app", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
+type Panel = SettingsPanel | "settings" | "files" | "folder" | "changes" | "preview" | null;
+const TITLES = { settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone app", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
 interface Command {
   name: string;
   hint: string;
@@ -35,7 +39,7 @@ const IDEAS = [
 function Setup({ name, online, again }: { name: string; online: number; again: () => Promise<void> }) {
   return (
     <div className="setup">
-      <img src="/mark.svg" alt="" />
+      <Mark />
       <h1>Choose a folder for {name} to work in</h1>
       <p>Chat needs a git repository to work in. {name} edits a copy of it, and your own files change only when you apply the result.</p>
       <ol>
@@ -70,14 +74,11 @@ export function Chat() {
   const [you, setYou] = useState<{ name: string; callMe: string } | null>(null);
   const [models, setModels] = useState<Model[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
-  /** The app's name, from brand.name in the core's config. */
-  const name = info?.name || DEFAULT_NAME;
+  /** What the owner calls the agent. */
+  const { name } = useLook();
   // Notifications fire from the event stream, which is set up once, so they read the name through a ref.
   const nameRef = useRef(name);
   nameRef.current = name;
-  useEffect(() => {
-    document.title = name;
-  }, [name]);
   // The name is fetched on its own too, so it shows even when the chats can't load.
   useEffect(() => {
     api.info().then(setInfo).catch(() => undefined);
@@ -97,10 +98,13 @@ export function Chat() {
   const [palette, setPalette] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
   const [newModel, setNewModel] = useState("");
-  /** Where the next chat works: "" is the shared folder, otherwise a repository's path. Remembered in this browser. */
+  /** Where the next chat works: "" is the shared folder, otherwise a folder's path. Remembered in this browser. */
   const [place, setPlace] = useState(() => localStorage.getItem("place") ?? "");
   const [repos, setRepos] = useState<{ name: string; path: string }[]>([]);
-  const chosen = repos.some((r) => r.path === place) ? place : "";
+  const [folders, setFolders] = useState(recentFolders);
+  /** Whether folders outside the list can be opened: only on the computer the core runs on. */
+  const [canOpen, setCanOpen] = useState(false);
+  const chosen = repos.some((r) => r.path === place) || (canOpen && folders.includes(place)) ? place : "";
   const [page, setPage] = useState<{ url: string; title: string } | null>(null);
   const [browserWait, setBrowserWait] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Preview[]>([]);
@@ -130,8 +134,9 @@ export function Chat() {
     void call<{ name: string; callMe: string }>("/api/you").then(setYou, () => {});
     const [c, f] = await Promise.all([call<{ chats: Summary[] }>("/api/chats"), call<{ folder: string; files: SharedFile[] }>("/api/files")]);
     // A core that has no list of repositories still chats, on the shared folder.
-    const r = await call<{ repos: { name: string; path: string }[] }>("/api/repos").catch(() => ({ repos: [] }));
+    const r = await call<{ repos: { name: string; path: string }[]; folders?: boolean }>("/api/repos").catch(() => ({ repos: [], folders: false }));
     setRepos(r.repos);
+    setCanOpen(r.folders === true);
     setChats(c.chats);
     setFiles(f.files);
     setFolder(f.folder);
@@ -278,6 +283,20 @@ export function Chat() {
     input.current?.focus();
   };
 
+  /** A chat stays where it started, so choosing another place begins a new one there. */
+  const workIn = (path: string) => {
+    if (open) blank();
+    setPlace(path);
+    localStorage.setItem("place", path);
+    input.current?.focus();
+  };
+  const openFolder = (path: string) => {
+    if (!repos.some((r) => r.path === path)) setFolders(rememberFolder(path));
+    setPanel(null);
+    workIn(path);
+  };
+  const browse = () => (canOpen ? setPanel("folder") : setNotice(`Folders can only be opened on the computer ${name} runs on.`));
+
   const act = async (action: string, body: unknown = {}, said = "") => {
     if (!open) return setNotice("Start a chat first.");
     try {
@@ -304,6 +323,7 @@ export function Chat() {
     { name: "plan", hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
     { name: "build", hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
     { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
+    { name: "folder", hint: "Open a folder to work in", run: browse },
     { name: "files", hint: "Show shared files", run: () => setPanel("files") },
     { name: "diff", hint: "Review changes", run: () => setPanel("changes") },
     { name: "apply", hint: "Merge the changes", run: () => act("apply", {}, "Applied.") },
@@ -326,6 +346,7 @@ export function Chat() {
     { name: "phone", hint: "The same app, laid out for a phone", run: () => void (location.hash = "phone") },
     { name: "pair", hint: "Pair the phone app with a one-time code", run: () => setPanel("phone") },
     { name: "profile", hint: "Your name, and how it should answer", run: () => setPanel("you") },
+    { name: "look", hint: "Its name, picture and logo", run: () => setPanel("look") },
     { name: "update", hint: "Your version, and updating by itself", run: () => setPanel("updates") },
     { name: "settings", hint: "Models, memory, messages and the rest", run: () => setPanel("settings") },
     { name: "help", hint: "How to use everything", run: () => void (location.hash = "help") },
@@ -436,6 +457,8 @@ export function Chat() {
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setDragging(false);
+    // A browser won't say where a dropped folder is, so it is chosen by hand. Uploading it would only make a copy.
+    if ([...e.dataTransfer.items].some((i) => i.webkitGetAsEntry()?.isDirectory)) return browse();
     if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
   };
 
@@ -458,7 +481,7 @@ export function Chat() {
           api.login(token.trim()).then(() => setToken("")).then(refresh).then(() => (open ? show(open.id).catch(lost) : undefined)).catch((err) => setNotice(err instanceof Error ? err.message : String(err)));
         }}
       >
-        <img src="/mark.svg" alt="" />
+        <Mark />
         <Wordmark name={name} />
         {["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? (
           <p>
@@ -475,6 +498,8 @@ export function Chat() {
 
   const online = models.filter((m) => m.online);
   const current = open?.model ?? newModel;
+  /** The shared folder has a path of its own, but it is shown by name. */
+  const at = !open ? chosen : open.repo === folder ? "" : open.repo;
   const matches = commands.filter((c) => `${c.name} ${c.hint}`.toLowerCase().includes((palette ?? "").toLowerCase()));
 
   return (
@@ -489,7 +514,7 @@ export function Chat() {
     >
       <aside className="rail">
         <div className="rail-brand">
-          <img src="/mark.svg" alt="" /> {name}
+          <Mark /> <span>{name}</span>
         </div>
         <button className="primary" onClick={blank}>＋ New chat</button>
         <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
@@ -545,7 +570,7 @@ export function Chat() {
             {!lines.length && needsSetup && <Setup name={name} online={online.length} again={() => refresh().catch(fail)} />}
             {!lines.length && !needsSetup && (
               <div className="tc-hello">
-                <img src="/mark.svg" alt="" />
+                <Mark />
                 <Wordmark name={name} />
                 {info && !online.length && (
                   <div className="found">
@@ -569,7 +594,7 @@ export function Chat() {
                 <Steps key={b.at} steps={b.steps} />
               ) : b.line.kind === "agent" ? (
                 <div key={b.at} className="agent">
-                  <img src="/mark.svg" alt="" />
+                  <Face />
                   <Answer text={b.line.text} />
                 </div>
               ) : (
@@ -625,43 +650,17 @@ export function Chat() {
               <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={needsSetup ? "Chat starts once a folder is set" : busy ? `Add something while ${name} works` : `Message ${name}`} disabled={needsSetup} aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
-                  ＋ Files
-                  <input type="file" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
+                  ＋<span className="wide-only"> Files</span>
+                  <input type="file" aria-label="Add files" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
                 </label>
-                {!open && repos.length > 0 && (
-                  <select
-                    className="chip"
-                    value={chosen}
-                    onChange={(e) => {
-                      setPlace(e.target.value);
-                      localStorage.setItem("place", e.target.value);
-                    }}
-                    aria-label="Where this chat works"
-                  >
-                    <option value="">Shared files</option>
-                    {repos.map((r) => (
-                      <option key={r.path} value={r.path}>Project: {r.name}</option>
-                    ))}
-                  </select>
-                )}
-                <select className="chip" value={current} disabled={busy} onChange={(e) => void setModel(e.target.value)} aria-label="Model">
-                  {!open && <option value="">Automatic model</option>}
-                  {online.map((m) => (
-                    <option key={m.id} value={m.id}>{m.id}</option>
-                  ))}
-                </select>
+                <PlaceMenu place={at} repos={repos} folders={folders} canOpen={canOpen} disabled={busy || needsSetup} pick={workIn} browse={browse} />
+                <ModelMenu models={online} current={current} pct={open?.contextPct} automatic={!open} disabled={busy} pick={(id) => void setModel(id)} manage={() => setPanel("models")} />
                 {open && open.branch !== "" && (
                   <button className={`chip ${open.mode === "plan" ? "" : "warm"}`} disabled={busy} onClick={() => act("mode", { mode: open.mode === "plan" ? "build" : "plan" })}>
                     {open.mode === "plan" ? "Read only" : "Can edit"}
                   </button>
                 )}
                 <span className="spacer" />
-                {open && (
-                  <span className="meter" title="How full the model's memory of this chat is">
-                    <i style={{ width: `${open.contextPct}%` }} />
-                    {open.contextPct}%
-                  </span>
-                )}
                 {busy && text.trim() && (
                   <button className="send" onClick={() => void send()} aria-label="Send while it works">↑</button>
                 )}
@@ -685,6 +684,7 @@ export function Chat() {
           </header>
           {panel === "settings" && <Settings online={online.length} you={you?.callMe || you?.name || ""} open={setPanel} commands={() => setPalette("")} />}
           {panel === "you" && <YouPanel fail={fail} saved={setYou} />}
+          {panel === "look" && <LookPanel fail={fail} />}
           {panel === "updates" && <UpdatesPanel fail={fail} />}
           {panel === "preview" && <PreviewPane previews={previews} current={previewId} pick={setPreviewId} />}
           {panel === "memory" && <Memory fail={fail} />}
@@ -713,9 +713,9 @@ export function Chat() {
                   </li>
                 ))}
               </ul>
-              <p className="dim">The agent can read only what is in {folder}</p>
             </>
           )}
+          {panel === "folder" && <FolderPicker from={at} open={openFolder} fail={fail} />}
           {panel === "changes" &&
             (changed.length ? (
               <>

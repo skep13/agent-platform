@@ -14,6 +14,7 @@
 .annex .dim { color: var(--dim); }
 .annex h2 { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--dim); margin: 0; font-weight: 600; }
 .wordmark { width: min(340px, 80%); height: auto; shape-rendering: crispEdges; }
+.wordname { max-width: 100%; font: 600 2rem/1.2 var(--heading); overflow-wrap: anywhere; }
 
 .app-chat { display: grid; height: 100%; grid-template-columns: 264px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: var(--panel); }
 .app-chat.with-panel { grid-template-columns: 264px minmax(0, 1fr) minmax(280px, 34%); }
@@ -21,7 +22,7 @@
 
 .rail { display: flex; flex-direction: column; gap: 10px; padding: 14px 12px; background: var(--panel); min-height: 0; }
 .rail-brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 0.9375rem; letter-spacing: 0.04em; padding: 0 4px; }
-.rail-brand img { width: 26px; height: 26px; }
+.rail-brand img { flex: none; width: 26px; height: 26px; }
 .rail .search { background: var(--bg); border: 1px solid transparent; border-radius: 999px; padding: 8px 14px; }
 .history { flex: 1; overflow: auto; min-height: 0; }
 .history h2 { margin: 12px 12px 4px; }
@@ -113,13 +114,32 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .tc-composer textarea { width: 100%; box-sizing: border-box; background: none; border: 0; outline: 0; resize: none; padding: 2px 8px 10px; line-height: 1.5; display: block; }
 .composer-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .annex .composer-row .chip { font-size: 0.75rem; padding: 5px 12px; background: var(--raised); min-width: 0; }
-.composer-row select { max-width: 46%; flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; }
 .composer-row > button, .composer-row > label { flex: none; white-space: nowrap; }
 .spacer { flex: 1; }
-.meter { position: relative; font: 0.6875rem var(--mono); color: var(--dim); padding-left: 46px; }
-.meter::before, .meter i { content: ""; position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; }
-.meter::before { width: 40px; background: var(--line); }
-.meter i { background: var(--accent-strong); max-width: 40px; z-index: 1; }
+/* The small menus under the message box: where the chat works, and which model answers. */
+.chip-menu { flex: 0 1 auto; min-width: 0; }
+.annex .chip-menu > .chip { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.chip-menu > .chip svg { flex: none; }
+.chip-menu > .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-menu > .chip small { flex: none; color: var(--dim); }
+.chip-list { position: absolute; bottom: calc(100% + 6px); left: 0; width: min(320px, 100%); box-sizing: border-box; max-height: min(420px, 60vh); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 6px; z-index: 5; }
+.choices + .choices, .model-facts + .choices { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.annex .choice { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; text-align: left; font-size: 0.8125rem; background: none; border: 0; border-radius: var(--r); }
+.annex .choice:is(:hover, :focus-visible) { background: var(--raised); }
+.choice span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choice small { color: var(--dim); }
+.choice i { flex: none; width: 14px; font-style: normal; color: var(--accent); }
+.model-facts { margin: 0; padding: 6px 10px; display: grid; gap: 8px; font-size: 0.8125rem; }
+.model-facts div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.model-facts dt { color: var(--dim); }
+.model-facts dd { margin: 0; }
+.model-facts progress { width: 100%; height: 4px; appearance: none; border: 0; border-radius: 2px; overflow: hidden; background: var(--line); }
+.model-facts progress::-webkit-progress-bar { background: var(--line); }
+.model-facts progress::-webkit-progress-value { background: var(--accent-strong); }
+.model-facts progress::-moz-progress-bar { background: var(--accent-strong); }
+.folder-picker { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.folder-picker li span { display: flex; align-items: center; gap: 8px; }
+.folder-picker .actions { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 10px 0; background: var(--panel); }
 .annex .send { width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; font-weight: 700; flex: none; }
 .annex .send.stop { background: var(--red); border-color: var(--red); font-size: 0.6875rem; }
 .suggest, .drawer ul { list-style: none; margin: 0; padding: 0; }
@@ -171,7 +191,10 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
   .tc-main { margin: 0; border-radius: 0; }
   .app-chat.menu-open .rail { display: flex; position: fixed; inset: 0 auto 0 0; width: 270px; z-index: 16; }
   .annex .menu-button { display: block; }
-  .meter { display: none; }
+  /* Room for the names of the folder and the model. */
+  .wide-only, .chip-menu > .chip :is(svg, small) { display: none; }
+  .composer-row { gap: 6px; }
+  .app-chat .chip-menu { min-width: 56px; }
 }
 
 .annex .field { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; width: 100%; box-sizing: border-box; font: inherit; }
@@ -259,6 +282,25 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .you-form label { display: grid; gap: 6px; }
 .you-form b, .switch-row b { font-weight: 500; }
 .you-form textarea { resize: vertical; }
+
+/* Your agent: its name, picture and logo. */
+.you-form form { display: grid; gap: 12px; }
+.look-row { display: flex; gap: 16px; align-items: center; }
+.look-row > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.look-row small { color: var(--dim); }
+.look-row .actions { margin-top: 6px; }
+.look-row .chip.off { opacity: 0.45; cursor: default; }
+.look-row .chip:focus-within { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+.look-said { margin: 0; }
+.look-said:empty { margin-top: -16px; }
+.look-shown, .look-both { flex: none; width: 88px; display: grid; place-items: center; }
+.look-shown img { width: 72px; height: 72px; }
+.look-both { grid-template-columns: 1fr 1fr; border-radius: var(--r); overflow: hidden; }
+.look-both span { display: grid; place-items: center; width: 100%; height: 64px; }
+.look-both img { width: 32px; height: 32px; }
+/* The two page colours, whichever of them this browser shows. */
+.look-both .on-dark { background: #09090a; color-scheme: dark; }
+.look-both .on-light { background: #f5f4f1; color-scheme: light; }
 .switch-row { display: flex; gap: 12px; align-items: flex-start; }
 .switch-row input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent-strong); }
 .switch-row span { display: grid; gap: 2px; }
@@ -321,7 +363,7 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .help-steps li::before { content: ""; width: 18px; height: 18px; box-sizing: border-box; border: 1.5px solid var(--dim); border-radius: 50%; }
 .help-steps li.done { color: var(--dim); }
 .help-steps li.done::before { background: var(--accent-strong); border-color: var(--accent-strong); }
-.help .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.help .sr-only, .you-form .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .phone-code svg { display: block; width: 100%; max-width: 260px; margin: 0 auto 12px; border-radius: var(--r); }
 .phone-code dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; overflow-wrap: anywhere; }
 .phone-code dt { color: var(--muted); }

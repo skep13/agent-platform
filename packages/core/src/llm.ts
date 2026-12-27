@@ -234,9 +234,26 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
   if (buffer.startsWith("data:")) yield buffer.slice(5).trim();
 }
 
+/** Servers name the reasoning they send beside the answer in one of two ways. */
+interface Reasoned {
+  content?: string | null;
+  reasoning_content?: string | null;
+  reasoning?: string | null;
+}
+interface ReportedTokens {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cost?: number;
+  completion_tokens_details?: { reasoning_tokens?: number } | null;
+}
+/** Empty think tags are how some models say that thinking is off. */
+const THOUGHT = /<think>\s*(?!<\/think>)\S|^(?!\s*<think>)\s*\S[\s\S]*<\/think>/;
+const saysThought = (m: Reasoned | null | undefined, usage?: ReportedTokens | null): boolean =>
+  Boolean(m?.reasoning_content || m?.reasoning || (m?.content && THOUGHT.test(m.content)) || usage?.completion_tokens_details?.reasoning_tokens);
+
 interface StreamDelta {
-  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-  choices?: { finish_reason?: string | null; delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
+  usage?: ReportedTokens;
+  choices?: { finish_reason?: string | null; delta?: Reasoned & { tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
 }
 
 async function readStream(res: Response, onText: (delta: string) => void, heard: () => void): Promise<Turn> {
@@ -245,6 +262,7 @@ async function readStream(res: Response, onText: (delta: string) => void, heard:
   let sawData = false;
   let finished = false;
   let cut = false;
+  let thought = false;
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   let usage: Usage | undefined;
   for await (const data of sseData(res.body!)) {
@@ -263,6 +281,7 @@ async function readStream(res: Response, onText: (delta: string) => void, heard:
     usage = mergedUsage(usage, reportedUsage(parsed.usage));
     if (parsed.choices?.[0]?.finish_reason === "length") cut = true;
     const delta = parsed.choices?.[0]?.delta;
+    if (saysThought(delta && { ...delta, content: null }, parsed.usage)) thought = true;
     if (!delta) continue;
     if (delta.content) {
       content += delta.content;
@@ -281,7 +300,7 @@ async function readStream(res: Response, onText: (delta: string) => void, heard:
   const tail = filter.flush();
   if (tail) onText(tail);
   const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([i, c]) => ({ id: c.id || `call_${i}`, name: c.name, arguments: c.arguments || "{}" }));
-  return { content: stripThinking(content), toolCalls, ...(usage ? { usage } : {}), ...(cut ? { cut } : {}) };
+  return { content: stripThinking(content), toolCalls, ...(usage ? { usage } : {}), ...(cut ? { cut } : {}), ...(thought || saysThought({ content }) ? { thought: true } : {}) };
 }
 
 /** One chat completion with tools, over the OpenAI-compatible API. Streams when `onText` is set. */
@@ -319,8 +338,8 @@ export const chatTurn: TurnFn = async (req) => {
     if (req.onText && /text\/event-stream/i.test(res.headers.get("content-type") ?? "")) return await readStream(res, req.onText, clock.heard);
     if (req.onText && res.body && !/json/i.test(res.headers.get("content-type") ?? "")) return await readStream(res, req.onText, clock.heard);
     const data = (await res.json()) as {
-      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-      choices?: { finish_reason?: string | null; message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
+      usage?: ReportedTokens;
+      choices?: { finish_reason?: string | null; message?: Reasoned & { tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
     };
     const message = data.choices?.[0]?.message;
     const toolCalls = (message?.tool_calls ?? []).map((c, i) => ({
@@ -328,7 +347,7 @@ export const chatTurn: TurnFn = async (req) => {
       name: c.function?.name ?? "",
       arguments: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}),
     }));
-    return { content: stripThinking(message?.content ?? ""), toolCalls, usage: reportedUsage(data.usage), ...(data.choices?.[0]?.finish_reason === "length" ? { cut: true } : {}) };
+    return { content: stripThinking(message?.content ?? ""), toolCalls, usage: reportedUsage(data.usage), ...(data.choices?.[0]?.finish_reason === "length" ? { cut: true } : {}), ...(saysThought(message, data.usage) ? { thought: true } : {}) };
   } finally {
     clock.stop();
   }

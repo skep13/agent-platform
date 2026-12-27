@@ -30,6 +30,7 @@ export default defineConfig({
   plugins: [react(), phoneShell()],
   server: {
     port: 5173,
-    proxy: { "/api": { target: process.env.ANNEX_CORE_URL ?? "http://127.0.0.1:4400" } },   // ANNEX_CORE_URL: a core on another port
+    // ANNEX_CORE_URL: a core on another port
+    proxy: Object.fromEntries(["/api", "/look/"].map((path) => [path, { target: process.env.ANNEX_CORE_URL ?? "http://127.0.0.1:4400" }])),
   },
 });

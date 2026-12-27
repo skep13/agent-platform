@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
+import { DEFAULT_CONFIG } from "./config.js";
 import { isRecord, readKept, writeKept } from "./kept-file.js";
 import { isAccess, type Access } from "./schedules.js";
 import { ALREADY_ANSWERED, type ConfirmOptions } from "./discord.js";
@@ -44,6 +45,7 @@ export class Telegram {
     private home: string,
     private ask: Ask,
     private fetchFn: typeof fetch = fetch,
+    private name: () => string = () => DEFAULT_CONFIG.brand.name,
   ) {}
 
   private file(): string {
@@ -173,7 +175,7 @@ export class Telegram {
         code = String(randomInt(100_000, 1_000_000));
         this.waiting.set(code, { id, name: message.from?.username ?? message.from?.first_name ?? String(id) });
       }
-      await this.send(id, `This is a private agent. To pair, enter this code in Annex: ${code}`);
+      await this.send(id, `This is a private agent. To pair, enter this code in ${this.name()}: ${code}`);
       return;
     }
     const reply = /^\s*(yes|no)\s+(\d{4})\s*$/i.exec(message.text);

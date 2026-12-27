@@ -4,7 +4,7 @@ const CACHE_FAMILY = "phone-shell-";
 const PAGES = ["/", "/index.html"];
 const TITLES = ["Approval requested", "Task finished", "Task failed"];
 const FALLBACK_TITLE = "New activity";
-const ICON = "/icon-192.png";
+const ICON = "/look/logo"; // the owner's own, or the core sends on to the one it comes with
 const ALERTS = {
   runs: { title: "Run alert", hash: "#phone/runs" },
   watchers: { title: "Watcher alert", hash: "#phone/watchers" },

@@ -21,6 +21,11 @@ import { DiscordError } from "./discord.js";
 import { decideSkill, KnowledgeError, listPending, listSkills, MEMORY_MAX, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
 import { VERSION } from "./updates.js";
 import { readYou, writeYou, YOU_LIMITS } from "./you.js";
+import { LOGO_PATH, Look, pageWithLook } from "./look.js";
+import { lookInFolder } from "./folders.js";
+import { mountLook } from "./look-routes.js";
+import { profileFor } from "./profiles.js";
+import type { ThinkingSeen } from "./thinking.js";
 import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
 import { ScheduleError } from "./schedules.js";
 import { BROWSER_VIEW, BrowserError, type Browser, type OwnerInput } from "./browser.js";
@@ -174,6 +179,9 @@ export interface AppExtras {
   push?: PushService;
   webhook?: WebhookReceiver;
   pairing?: PairingCodes;
+  /** The agent's own name, picture and logo. */
+  look?: Look;
+  thinking?: ThinkingSeen;
   doctorChecks?: () => Promise<DoctorCheck[]>;
 }
 
@@ -493,8 +501,11 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   mountPairing(app, { auth: tokenAuth, server: config.server, tokenEnded: (name) => projects?.dropToken(name), ...(extras.pairing ? { codes: extras.pairing } : {}) });
 
+  const look = extras.look ?? new Look(join(config.dataDir, "look"), config.brand.name);
+  mountLook(app, look);
+
   app.get("/api/info", (c) =>
-    c.json({ name: config.brand.name, version: VERSION, auth: config.server.auth, chat: chats !== undefined, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
+    c.json({ ...look.view(), version: VERSION, auth: config.server.auth, chat: chats !== undefined, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
   );
 
   app.use("/api/evals/*", async (c, next) => {
@@ -606,7 +617,14 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     });
   });
 
-  app.get("/api/models", (c) => c.json({ models: registry.list(), slots: registry.slots() }));
+  /** Each model with how much of a chat it is given at once, and whether it has been seen to think. */
+  const modelViews = () =>
+    registry.list().map((m) => {
+      const thinks = extras.thinking?.of(m.id);
+      return { ...m, contextTokens: profileFor(m.name).contextTokens, ...(thinks === undefined ? {} : { thinks }) };
+    });
+
+  app.get("/api/models", (c) => c.json({ models: modelViews(), slots: registry.slots() }));
 
   app.get("/api/budgets", (c) => {
     if (!heldByOwner(c)) return ownerTokenOnly(c, "see budgets and everyone's spend");
@@ -623,7 +641,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.post("/api/models/refresh", async (c) => {
     await registry.refresh();
-    return c.json({ models: registry.list(), slots: registry.slots(), providers: registry.providers() });
+    return c.json({ models: modelViews(), slots: registry.slots(), providers: registry.providers() });
   });
 
   const hiddenTask = (c: Context<Env>): boolean => {
@@ -794,7 +812,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     }
   });
 
-  app.get("/api/repos", (c) => c.json({ repos: tasks.repos() }));
+  /** Any folder on this machine is for the owner, sitting at it. */
+  const opensAnyFolder = (c: Context<Env>): boolean => c.get("principal").kind === "owner" && isDirectFromThisMachine(c);
+  app.get("/api/repos", (c) => c.json({ repos: tasks.repos(), folders: opensAnyFolder(c) }));
 
   app.post("/api/tasks/:id/apply", limitBody, async (c) => {
     if (!mayDo(c, taskProject(c), "apply")) return ownerTokenOnly(c, RULE_WORDS.apply);
@@ -956,11 +976,15 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.put("/api/push/alerts", limitBody, pushRoute(async (c) => push.setAlertSwitches(await c.req.json().catch(() => null))));
 
   app.get("/manifest.webmanifest", (c) => {
-    const icons = [
-      { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
-      ...MANIFEST_PNG_SIZES.map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),
-    ];
-    const manifest = { id: "/", name: config.brand.name, short_name: config.brand.name, start_url: "/#phone", scope: "/", display: "standalone", background_color: MANIFEST_COLOUR, theme_color: MANIFEST_COLOUR, icons };
+    const { name } = look;
+    const logo = look.image("logo");
+    const icons = logo
+      ? [{ src: `${LOGO_PATH}?v=${logo.id}`, sizes: `${logo.width}x${logo.height}`, type: logo.type }]
+      : [
+          { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+          ...MANIFEST_PNG_SIZES.map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),
+        ];
+    const manifest = { id: "/", name, short_name: name, start_url: "/#phone", scope: "/", display: "standalone", background_color: MANIFEST_COLOUR, theme_color: MANIFEST_COLOUR, icons };
     return c.body(JSON.stringify(manifest), 200, { "content-type": "application/manifest+json", "cache-control": "no-cache" });
   });
 
@@ -991,6 +1015,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
       }
     });
+
+    app.get("/api/folders", (c) =>
+      opensAnyFolder(c) ? chatCall(c, () => lookInFolder(c.req.query("path"))) : c.json({ error: "Folders can only be opened on the computer this runs on, by its owner." }, 403));
 
     type ChatScope = NonNullable<ReturnType<typeof chats.scope>>;
     const madeIt = (principal: Principal, scope: ChatScope): boolean => principal.kind === "owner" || ownsItem(principal, scope, tokenStampOf(principal));
@@ -1046,7 +1073,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const byToken = stamp === undefined ? {} : { byToken: stamp };
       const policy = { ...(isDataLevel(b.data) ? { data: b.data } : {}), ...(rule ? { providers: rule } : {}), by: nameOf(c), ...byToken, ...inProject };
       // A folder that is not on the list is opened only for the owner, from this machine.
-      const anyFolder = c.get("principal").kind === "owner" && isDirectFromThisMachine(c);
+      const anyFolder = opensAnyFolder(c);
       // "shared" is the shared folder, which the owner may open from anywhere they can sign in.
       if (b.repo === "shared" && c.get("principal").kind === "owner") {
         mkdirSync(dropDir(), { recursive: true });
@@ -1348,7 +1375,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const file = resolve(dist, rel);
       // Unknown paths and anything outside dist get the app shell.
       const target = file.startsWith(dist + sep) && existsSync(file) && extname(file) ? file : index;
-      return c.body(readFileSync(target), 200, {
+      return c.body(target === index ? pageWithLook(readFileSync(target, "utf8"), look.view()) : readFileSync(target), 200, {
         "content-type": TYPES[extname(target)] ?? "application/octet-stream",
         ...(target === join(dist, "sw.js") ? { "cache-control": "no-cache" } : {}),
         ...(target === index ? { "cross-origin-opener-policy": "same-origin" } : {}),

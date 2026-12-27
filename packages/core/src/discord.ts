@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { DEFAULT_CONFIG } from "./config.js";
 import { isRecord, readKept, writeKept } from "./kept-file.js";
 import { isAccess, type Access } from "./schedules.js";
 
@@ -58,6 +59,7 @@ export class Discord {
     private pollMs = 4000,
     private answer: Answer = async () => "",
     private retryMs = 10_000,
+    private name: () => string = () => DEFAULT_CONFIG.brand.name,
   ) {}
 
   private file(): string {
@@ -120,7 +122,7 @@ export class Discord {
     if (!/^[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}$/.test(token)) throw new DiscordError("That does not look like a Discord bot token.");
     if (!/^\d{15,22}$/.test(user)) throw new DiscordError("Your user ID is a long number. Turn on Developer Mode, right-click your name and choose Copy User ID.");
     const saved = { token, user, access: this.load().access };
-    await this.api("POST", `/channels/${await this.channel(saved)}/messages`, { content: "Annex is connected. Message me here to talk to the agent, and I will ask you here before unusual commands." }, saved);
+    await this.api("POST", `/channels/${await this.channel(saved)}/messages`, { content: `${this.name()} is connected. Message me here to talk to me, and I will ask you here before unusual commands.` }, saved);
     writeKept(this.file(), JSON.stringify(saved));
     this.error = undefined;
     await this.start();
