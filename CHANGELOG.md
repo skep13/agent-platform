@@ -33,6 +33,7 @@ change between versions. Newest first.
   computer, live, and can type, stop and answer. Each phone can be removed by itself. Your computer needs an address the phone can reach:
   the guide shows how with Tailscale.
 - **Shorter settings panels.** What is kept where is now one entry in the guide.
+- **Closing the job browser on Windows** also ends Chrome's helpers, so its temporary folder can always be removed.
 - **Proof before you apply.** Oriel keeps which test or check passed together with the exact files it ran on, and shows it next to
   **Apply**. If the files changed since, if the check failed or never ran, if tests that were already there were changed, or if
   your own branch has moved on, it says so and asks first. An undo brings back the proof of the version it returns to. What was
