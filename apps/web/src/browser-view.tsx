@@ -73,7 +73,7 @@ export function BrowserView({ chat, page, waiting, onClose, fail }: { chat: stri
         <Icon name="compass" />
         {mine ? (
           <>
-            <button title="Back" onClick={() => void send({ type: "back" })}>‹</button>
+            <button title="Back" onClick={() => void send({ type: "back" })}><Icon name="left" size={13} /></button>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -95,8 +95,8 @@ export function BrowserView({ chat, page, waiting, onClose, fail }: { chat: stri
             <Icon name="hand" size={13} /> Take over
           </button>
         )}
-        <button title={small ? "Show" : "Shrink"} onClick={() => setSmall(!small)}>{small ? "▴" : "▾"}</button>
-        <button title="Hide" onClick={onClose}>×</button>
+        <button title={small ? "Show" : "Shrink"} onClick={() => setSmall(!small)}><Icon name={small ? "grow" : "shrink"} size={13} /></button>
+        <button title="Hide" onClick={onClose}><Icon name="close" size={13} /></button>
       </header>
       {waiting && (
         <p className="browser-ask">

@@ -61,7 +61,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   let chat: ChatSummary;
   if (opts.resume) {
     const all = await client.chats();
-    const found = opts.resume === "latest" ? all.find((c) => here(c.repo)) : await findChat(client, opts.resume);
+    const found = opts.resume === "latest" ? all.find((c) => c.job === undefined && here(c.repo)) : await findChat(client, opts.resume);
     if (!found) print("No earlier chat found. Starting a new one.");
     chat = found ?? (await client.createChat({ repo: where, model: opts.model, mode: opts.plan ? "plan" : "build", ...inProject }));
     if (found && opts.model) await client.chatAction(found.id, "model", { model: opts.model });
@@ -285,7 +285,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
         return false;
       }
       case "chats": {
-        const all = await client.chats();
+        const all = (await client.chats()).filter((c) => c.job === undefined);
         print(all.length ? all.map((c) => `${short(c.id)}${c.id === chat.id ? " (this one)" : ""}  ${c.updated.slice(0, 16).replace("T", " ")}  ${c.model ?? "-"}  ${c.title}`).join("\n") : "No chats.");
         return false;
       }

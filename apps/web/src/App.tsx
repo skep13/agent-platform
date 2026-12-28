@@ -1,3 +1,4 @@
+import { Icon } from "./tool-look";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -89,7 +90,7 @@ function StatusDot({ status }: { status: TaskSummary["status"] }) {
 function Step({ icon, title, meta, children, tone }: { icon: string; title: ReactNode; meta: string; children?: ReactNode; tone?: string }) {
   return (
     <li className={`step ${tone ?? ""}`}>
-      <div className="step-icon" aria-hidden>{icon}</div>
+      <div className="step-icon" aria-hidden><Icon name={icon} size={14} /></div>
       <div className="step-body">
         <div className="step-head">
           <span className="step-title">{title}</span>
@@ -119,7 +120,7 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
   switch (e.type) {
     case "created":
       return (
-        <Step icon="◆" title="Request received" meta={time(e.at)}>
+        <Step icon="inbox" title="Request received" meta={time(e.at)}>
           <UploadList uploads={e.uploads} taskId={taskId} />
         </Step>
       );
@@ -130,10 +131,10 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
         </Step>
       );
     case "assigned":
-      return <Step icon={e.role === "worker" ? "●" : "◎"} title={<>{e.role === "worker" ? "Worker" : "Overseer"} <code>{e.model}</code></>} meta={time(e.at)} />;
+      return <Step icon={e.role === "worker" ? "brain" : "eye"} title={<>{e.role === "worker" ? "Worker" : "Overseer"} <code>{e.model}</code></>} meta={time(e.at)} />;
     case "output":
       return (
-        <Step icon="✎" title={<>Draft {e.attempt > 1 ? `#${e.attempt}` : ""} from <code>{e.model}</code></>} meta={time(e.at)}>
+        <Step icon="pencil" title={<>Draft {e.attempt > 1 ? `#${e.attempt}` : ""} from <code>{e.model}</code></>} meta={time(e.at)}>
           <details open={false}>
             <summary>Show draft</summary>
             <Prose text={e.text} />
@@ -143,7 +144,7 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
     case "review":
       if (e.unread) return <Step icon="–" title="Not reviewed" meta={time(e.at)}><p className="muted">The overseer's reply couldn't be read, so the draft went ahead without a review.</p></Step>;
       return (
-        <Step icon={e.verdict === "approve" ? "✓" : "↺"} tone={e.verdict} title={e.verdict === "approve" ? "Approved by overseer" : "Overseer asked for changes"} meta={time(e.at)}>
+        <Step icon={e.verdict === "approve" ? "check" : "again"} tone={e.verdict} title={e.verdict === "approve" ? "Approved by overseer" : "Overseer asked for changes"} meta={time(e.at)}>
           {e.notes && <p className="muted">{e.notes}</p>}
         </Step>
       );
@@ -174,19 +175,19 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
       );
     case "moved":
       return (
-        <Step icon="→" title={<>Moved to <code>{e.to}</code></>} meta={time(e.at)}>
+        <Step icon="arrow" title={<>Moved to <code>{e.to}</code></>} meta={time(e.at)}>
           <p className="muted">It waited {Math.max(1, Math.round(e.waitedSeconds / 60))} min for {e.from}, and this model was free.</p>
         </Step>
       );
     case "sandbox":
       return (
-        <Step icon="⎇" title="Working in its own copy of the repository" meta={time(e.at)}>
+        <Step icon="branch" title="Working in its own copy of the repository" meta={time(e.at)}>
           <p className="muted">Branch <code>{e.branch}</code>. Your checkout is not touched.</p>
         </Step>
       );
     case "tool":
       return (
-        <Step icon={e.ok ? "›" : "✕"} tone={e.ok ? undefined : "revise"} title={<><code>{e.call}</code></>} meta={time(e.at)}>
+        <Step icon={e.ok ? "tool" : "close"} tone={e.ok ? undefined : "revise"} title={<><code>{e.call}</code></>} meta={time(e.at)}>
           {e.output.trim() && (
             <details open={false}>
               <summary>{e.ok ? "Show output" : "Show error"}</summary>
@@ -207,30 +208,30 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
         </Step>
       );
     case "secret":
-      return <Step icon="⚿" title={<>Used the secret <b>{e.name}</b></>} meta={`${e.use} · ${time(e.at)}`} />;
+      return <Step icon="key" title={<>Used the secret <b>{e.name}</b></>} meta={`${e.use} · ${time(e.at)}`} />;
     case "preview":
-      return <Step icon="▣" title={<>Showed a {e.preview.kind}: <b>{e.preview.title}</b></>} meta={time(e.at)} />;
+      return <Step icon="picture" title={<>Showed a {e.preview.kind}: <b>{e.preview.title}</b></>} meta={time(e.at)} />;
     case "browser":
-      if (e.phase === "closed") return <Step icon="◫" tone="revise" title="The browser was closed" meta={time(e.at)}><p className="muted">It stopped because {e.reason}.</p></Step>;
-      return <Step icon="◫" title={<>In the browser: <b>{e.title || "a page with no title"}</b></>} meta={time(e.at)}><p className="muted">{e.address}</p></Step>;
+      if (e.phase === "closed") return <Step icon="compass" tone="revise" title="The browser was closed" meta={time(e.at)}><p className="muted">It stopped because {e.reason}.</p></Step>;
+      return <Step icon="compass" title={<>In the browser: <b>{e.title || "a page with no title"}</b></>} meta={time(e.at)}><p className="muted">{e.address}</p></Step>;
     case "done":
-      return <Step icon="★" tone="approve" title="Finished, waiting for your approval" meta={time(e.at)} />;
+      return <Step icon="flag" tone="approve" title="Finished, waiting for your approval" meta={time(e.at)} />;
     case "stopped":
-      return <Step icon="■" tone="revise" title="Stopped" meta={time(e.at)} />;
+      return <Step icon="stop" tone="revise" title="Stopped" meta={time(e.at)} />;
     case "approved":
-      return <Step icon="✓" tone="approve" title="Approved by you" meta={time(e.at)} />;
+      return <Step icon="check" tone="approve" title="Approved by you" meta={time(e.at)} />;
     case "rejected":
-      return <Step icon="✕" tone="revise" title="Rejected by you" meta={time(e.at)} />;
+      return <Step icon="close" tone="revise" title="Rejected by you" meta={time(e.at)} />;
     case "message":
       return (
-        <Step icon="✉" title="You asked for changes" meta={time(e.at)}>
+        <Step icon="mail" title="You asked for changes" meta={time(e.at)}>
           <p className="muted">{e.note}</p>
           <UploadList uploads={e.uploads} taskId={taskId} />
         </Step>
       );
     case "failed":
       return (
-        <Step icon="✕" tone="revise" title="Failed" meta={time(e.at)}>
+        <Step icon="close" tone="revise" title="Failed" meta={time(e.at)}>
           <p className="muted">{e.error}</p>
         </Step>
       );
@@ -241,14 +242,14 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
         </Step>
       );
     case "approval_answer":
-      return <Step icon={e.decision === "deny" ? "✕" : "✓"} tone={e.decision === "deny" ? "revise" : "approve"} title={e.decision === "deny" ? "Not allowed" : e.decision === "always" ? "Allowed for this job" : "Allowed once"} meta={`${time(e.at)}${e.by ? ` · ${e.by}` : ""}`}>{e.note && <p className="muted">{e.note}</p>}</Step>;
+      return <Step icon={e.decision === "deny" ? "close" : "check"} tone={e.decision === "deny" ? "revise" : "approve"} title={e.decision === "deny" ? "Not allowed" : e.decision === "always" ? "Allowed for this job" : "Allowed once"} meta={`${time(e.at)}${e.by ? ` · ${e.by}` : ""}`}>{e.note && <p className="muted">{e.note}</p>}</Step>;
   }
 }
 
 function SubtaskEventView({ e }: { e: SubtaskEvent }) {
   if (e.type !== "done") return <EventView e={e} />;
   return (
-    <Step icon="✓" tone="approve" title="Sub-task finished" meta={time(e.at)}>
+    <Step icon="check" tone="approve" title="Sub-task finished" meta={time(e.at)}>
       <details>
         <summary>Show result</summary>
         <Prose text={e.result} />

@@ -3,7 +3,8 @@ import { SnowSwitch } from "./snow-switch";
 import { useLook } from "./look";
 import { Icon } from "./tool-look";
 
-export const SETTINGS_PANELS = ["you", "look", "updates", "models", "accounts", "schedules", "memory", "skills", "store", "inside", "runs", "watchers", "secrets", "phone", "telegram", "discord"] as const;
+const PALETTE_KEYS = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform) ? "Cmd K" : "Ctrl K";
+export const SETTINGS_PANELS = ["you", "look", "updates", "models", "accounts", "memory", "skills", "store", "inside", "runs", "watchers", "secrets", "phone", "telegram", "discord"] as const;
 export type SettingsPanel = (typeof SETTINGS_PANELS)[number];
 
 /** Everything that isn't a chat, a task or a file, each with what it is for. */
@@ -27,7 +28,6 @@ export function Settings({ online, you, open, commands, secondLook }: { online: 
         <h2>Set up</h2>
         {panel("models", "brain", "Models", "Which are online, and which one to use", `${online} online`)}
         {panel("accounts", "person", "Accounts", "Claude, ChatGPT and GitHub")}
-        {panel("schedules", "clock", "Scheduled jobs", "Work it does by itself at set times")}
         {secondLook}
       </section>
       <section>
@@ -57,7 +57,7 @@ export function Settings({ online, you, open, commands, secondLook }: { online: 
         <h2>This app</h2>
         {panel("updates", "refresh", "Updates", "Your version, and updating by itself")}
         <SnowSwitch />
-        <button onClick={commands}>{inside("list", "Commands", "Do anything from the keyboard", "⌘K")}</button>
+        <button onClick={commands}>{inside("list", "Commands", "Do anything from the keyboard", PALETTE_KEYS)}</button>
         <a href="#help">{inside("compass", "Help", "First steps and a guide you can search")}</a>
       </section>
     </div>

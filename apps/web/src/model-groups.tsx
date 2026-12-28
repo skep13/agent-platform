@@ -1,3 +1,4 @@
+import { Icon } from "./tool-look";
 import { useState } from "react";
 import { Choice } from "./chip-menu";
 
@@ -63,7 +64,7 @@ export function ModelGroups<M extends Listed>({ models, current, hint, disabled,
             <button type="button" className="choice group" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? "" : g.name)}>
               <b>{g.name}</b>
               <small>{chosen && !isOpen ? modelName(chosen) : `${g.models.length} ${g.models.length === 1 ? "model" : "models"}`}</small>
-              <i aria-hidden="true">›</i>
+              <i aria-hidden="true"><Icon name="right" size={12} /></i>
             </button>
             {isOpen && <div className="group-models">{list(g.models)}</div>}
           </div>

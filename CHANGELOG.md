@@ -24,6 +24,11 @@ change between versions. Newest first.
 - **Pull requests are followed.** The button above a chat shows how the checks of its pull request do. With **Fix failed checks** on, the chat looks
   into a failure by itself, up to three times in a row, with what it may do anyway. It never merges by itself. In Auto this is on for a pull
   request the chat opens. `/watch` and a link follows any other.
+- **Scheduled jobs have a place of their own.** They are in the side bar, each with its results under it. What a job did no longer fills your chat
+  list, and earlier results have moved there too.
+- **Drawn icons everywhere.** The app no longer uses emoji or text symbols as icons, so it looks the same on every computer.
+- **Web search says when it was refused.** DuckDuckGo sometimes blocks searches it thinks a robot made. Oriel took that for "no results", and now
+  tells you.
 - A Claude or ChatGPT chat that was opened while it worked no longer shows your message twice.
 - **Chat reads a folder's readme** before it works on the files, and puts a file you name without a folder in the top one.
 - **Auto stops less.** Its safety check no longer asks you when its own answer was only hard to read, and lets a program you asked for have the setting it needs.

@@ -198,6 +198,8 @@ export interface ChatSummary {
   status: ChatStatus;
   updated: string;
   created: string;
+  /** The scheduled job this is a run of. */
+  job?: string;
   todos: { text: string; status: string }[];
 }
 

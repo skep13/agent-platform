@@ -20,10 +20,10 @@ it("the app frames only its own server, so a preview cannot replace itself with 
 
 describe("the preview pane", () => {
   it("offers a tab of its own for a preview, but not for a local-only one, whose page could leave it for another machine", () => {
-    expect(pane(preview())).toContain("Open ↗");
+    expect(pane(preview())).toContain('class="preview-open"');
     for (const entry of ["index.html", "drawing.svg", "photo.png", "notes.md"]) {
       const shown = pane(preview({ entry, offline: true }));
-      expect(shown, entry).not.toContain("Open ↗");
+      expect(shown, entry).not.toContain('class="preview-open"');
       expect(shown, entry).not.toMatch(/<a [^>]*href="\/api\/previews\//);
     }
   });

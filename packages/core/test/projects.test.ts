@@ -1131,8 +1131,8 @@ describe("jobs a token sets up", () => {
     await s.assistant.scheduler.fire(job.id);
     const run = s.assistant.scheduler.list()[0]!.lastChat!;
     const file = join(s.home, "sessions", `${run}.json`);
-    const { unattended: _mark, ...older } = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-    writeFileSync(file, JSON.stringify(older));
+    const { unattended: _mark, job: _job, ...older } = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    writeFileSync(file, JSON.stringify({ ...older, title: `\u23f0 ${older.title as string}` }));
     (s.chats as unknown as { live: Map<string, unknown> }).live.delete(run);
     expect(s.chats.scope(run)).toMatchObject({ unattended: true });
     expect((await s.api(s.helper, "POST", `/api/chats/${run}/messages`, { text: "read the rest" })).status).toBe(403);

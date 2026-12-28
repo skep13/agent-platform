@@ -20,12 +20,15 @@ export interface Summary {
   effort?: string | null;
   status: "idle" | "running" | "waiting";
   updated: string;
+  created: string;
   todos: { text: string; status: string }[];
   /** What the last turn came to, in the core's own words. */
   last?: Facts | null;
   contextPct: number;
   /** The chat that started this one. */
   from?: string;
+  /** The scheduled job this is a run of. "" for one from before that was kept. */
+  job?: string;
   /** The chats this one started. */
   sides?: SideChat[];
   /** The pull request it opened or follows. */

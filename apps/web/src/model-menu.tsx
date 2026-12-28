@@ -20,7 +20,7 @@ export function EffortChoice({ efforts, current, pick }: { efforts: string[]; cu
       <button type="button" className="choice group" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
         <b>Thinking</b>
         <small>{effortName(current)}</small>
-        <i aria-hidden="true">›</i>
+        <i aria-hidden="true"><Icon name="right" size={12} /></i>
       </button>
       {isOpen && (
         <div className="group-models">

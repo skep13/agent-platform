@@ -166,6 +166,8 @@ export interface ChatSummary {
   last?: TurnFacts;
   /** The chat that started this one. */
   from?: string;
+  /** The scheduled job this is a run of: its id, or "" for a run from before that was kept. */
+  job?: string;
   /** The chats this one started. */
   sides?: (SideChat & { status: ChatStatus })[];
   pull?: WatchedPull;
@@ -303,6 +305,7 @@ interface Live {
   project?: string;
   onSharedFolder?: boolean;
   schedule?: string;
+  job?: string;
   secretsWithoutAsking?: string[];
   ownerTurns: OwnerTurn[];
   /** Pages this chat read with web_fetch (URL to title), for a report's sources. */
@@ -311,11 +314,9 @@ interface Live {
 
 type ProjectAccess = "none" | "full" | "locked";
 
-export const JOB_RUN_TITLE = "⏰ ";
-export const HOOK_RUN_TITLE = "🪝 ";
-
 const madeByToken = (saved: SavedSession): boolean => saved.by !== undefined && saved.by !== OWNER_NAME;
-const titledAsJobRun = (title: string): boolean => title.startsWith(JOB_RUN_TITLE) || title.startsWith(HOOK_RUN_TITLE);
+/** Until 0.2.1 a job's run was a chat with a clock or a hook before its title. */
+const OLD_RUN_TITLE = /^(?:\u23f0|\u{1fa9d}) /u;
 
 const savedOnSharedFolder = (saved: SavedSession): boolean => chatOnSharedFolder(saved.onSharedFolder, saved.repo);
 
@@ -333,8 +334,12 @@ function chatsShownTo(creator: ScheduleCreator | undefined, runsJailed: boolean)
 
 function savedUnattended(saved: SavedSession): boolean {
   if (saved.unattended !== undefined) return saved.unattended;
-  return madeByToken(saved) && titledAsJobRun(saved.title);
+  return madeByToken(saved) && OLD_RUN_TITLE.test(saved.title);
 }
+
+/** Which scheduled job a saved chat is a run of. "" when it is so old that only its title says it is one. */
+const jobOf = (saved: SavedSession): string | undefined => saved.job ?? (saved.unattended !== false && OLD_RUN_TITLE.test(saved.title) ? "" : undefined);
+const titleOf = (saved: SavedSession): string => (saved.job === undefined && jobOf(saved) === "" ? saved.title.replace(OLD_RUN_TITLE, "") : saved.title);
 
 const PROJECT_BOUND_TOOLS = new Set(["remember", "forget", "search_chats", "list_jobs", "cancel_job", "schedule_job"]);
 const GRANT_GONE = "This chat's project is no longer open to the person who sent the message, so this tool is off.";
@@ -532,6 +537,7 @@ export class ChatService {
       todos: l.todos,
       ...(l.last ? { last: l.last } : {}),
       ...(l.side ? { from: l.side.from } : {}),
+      ...(l.job === undefined ? {} : { job: l.job }),
       ...(l.pull ? { pull: l.pull } : {}),
       ...(l.sides.length ? { sides: l.sides.map((s) => ({ ...s, status: this.live.get(s.id)?.status ?? ("idle" as const) })) } : {}),
       contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (this.profileIn(l).contextTokens || 8192)) * 100)),
@@ -543,7 +549,8 @@ export class ChatService {
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), ...(s.effort ? { effort: s.effort } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], ...(s.last ? { last: s.last } : {}), ...(s.side ? { from: s.side.from } : {}), ...(s.pull ? { pull: s.pull } : {}), contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
+    const job = jobOf(s);
+    return { id: s.id, title: titleOf(s), repo: s.repo, branch: s.branch, model: s.provider && s.model ? (s.provider === ACCOUNT_PROVIDER ? s.model : `${s.provider}/${s.model}`) : null, mode: s.mode, ...(s.auto ? { auto: true as const } : {}), ...(s.effort ? { effort: s.effort } : {}), status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], ...(s.last ? { last: s.last } : {}), ...(s.side ? { from: s.side.from } : {}), ...(job === undefined ? {} : { job }), ...(s.pull ? { pull: s.pull } : {}), contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -554,7 +561,8 @@ export class ChatService {
     if (!saved) throw new ChatStateError("No such chat.", "not_found");
     const sandbox = saved.branch === "" ? { path: checkFolder(saved.repo), repo: saved.repo, branch: "" } : ((await reopenSandbox(saved.repo, saved.sandboxPath, saved.branch)) ?? (await this.freshSandbox(saved.repo)));
     const reopened = sandbox.branch === saved.branch;
-    const l = this.blank(id, sandbox, saved.title, saved.created);
+    const l = this.blank(id, sandbox, titleOf(saved), saved.created);
+    l.job = jobOf(saved);
     l.updated = saved.updated;
     l.mode = saved.branch === "" ? "plan" : saved.mode;
     if (saved.auto === true && l.mode === "build") l.auto = true;
@@ -671,6 +679,7 @@ export class ChatService {
     l.onSharedFolder = opensOnSharedFolder(sandbox.repo);
     l.project = opts.project;
     l.schedule = opts.schedule;
+    l.job = opts.schedule;
     l.secretsWithoutAsking = opts.secretsWithoutAsking;
     // A plain folder has no working copy, so it is edited only by a job the owner gave that right.
     l.mode = opts.writes ? "build" : plain ? (opts.mode === "build" && this.mayAct(l) ? "build" : "plan") : (opts.mode ?? "build");
@@ -1649,6 +1658,7 @@ export class ChatService {
       ...(l.side ? { side: l.side } : {}),
       ...(l.pull ? { pull: l.pull } : {}),
       ...(l.sides.length ? { sides: l.sides } : {}),
+      ...(l.job === undefined ? {} : { job: l.job }),
       title: l.title,
       created: l.created,
       updated: (l.updated = new Date().toISOString()),

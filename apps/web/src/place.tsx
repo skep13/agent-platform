@@ -84,12 +84,12 @@ export function FolderPicker({ from, open, fail }: { from: string; open: (path: 
         <input className="field" aria-label="Folder path" autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
       </form>
       <ul>
-        {view.parent !== null && <li><button type="button" onClick={() => void go(view.parent!).catch(fail)}><span>‹ Back</span></button></li>}
+        {view.parent !== null && <li><button type="button" onClick={() => void go(view.parent!).catch(fail)}><span><Icon name="left" size={13} /> Back</span></button></li>}
         {view.folders.map((name) => (
           <li key={name}>
             <button type="button" onClick={() => void go(inside(view.path, name)).catch(fail)}>
               <span><Icon name="folder" size={16} /> {name}</span>
-              <small>›</small>
+              <small><Icon name="right" size={12} /></small>
             </button>
           </li>
         ))}

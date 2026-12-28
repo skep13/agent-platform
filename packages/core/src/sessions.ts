@@ -52,6 +52,8 @@ export interface SavedSession {
   sides?: SideChat[];
   /** The pull request it opened or follows. */
   pull?: WatchedPull;
+  /** The scheduled job it is a run of. */
+  job?: string;
   title: string;
   created: string;
   updated: string;
