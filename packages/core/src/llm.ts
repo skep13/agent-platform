@@ -184,6 +184,8 @@ export class ThinkFilter {
   private pending = "";
   private inThink = false;
 
+  constructor(private readonly onThinking?: (text: string) => void) {}
+
   push(chunk: string): string {
     this.pending += chunk;
     let out = "";
@@ -191,7 +193,8 @@ export class ThinkFilter {
       const tag = this.inThink ? "</think>" : "<think>";
       const at = this.pending.indexOf(tag);
       if (at !== -1) {
-        if (!this.inThink) out += this.pending.slice(0, at);
+        if (this.inThink) this.onThinking?.(this.pending.slice(0, at));
+        else out += this.pending.slice(0, at);
         this.pending = this.pending.slice(at + tag.length);
         this.inThink = !this.inThink;
         continue;
@@ -204,7 +207,9 @@ export class ThinkFilter {
           break;
         }
       }
-      if (!this.inThink) out += this.pending.slice(0, this.pending.length - keep);
+      const sure = this.pending.slice(0, this.pending.length - keep);
+      if (this.inThink) this.onThinking?.(sure);
+      else out += sure;
       this.pending = this.pending.slice(this.pending.length - keep);
       return out;
     }
@@ -256,8 +261,8 @@ interface StreamDelta {
   choices?: { finish_reason?: string | null; delta?: Reasoned & { tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
 }
 
-async function readStream(res: Response, onText: (delta: string) => void, heard: () => void): Promise<Turn> {
-  const filter = new ThinkFilter();
+async function readStream(res: Response, onText: (delta: string) => void, heard: () => void, onThinking?: (delta: string) => void): Promise<Turn> {
+  const filter = new ThinkFilter(onThinking);
   let content = "";
   let sawData = false;
   let finished = false;
@@ -283,6 +288,8 @@ async function readStream(res: Response, onText: (delta: string) => void, heard:
     const delta = parsed.choices?.[0]?.delta;
     if (saysThought(delta && { ...delta, content: null }, parsed.usage)) thought = true;
     if (!delta) continue;
+    const reasoning = delta.reasoning_content || delta.reasoning;
+    if (typeof reasoning === "string" && reasoning) onThinking?.(reasoning);
     if (delta.content) {
       content += delta.content;
       const visible = filter.push(delta.content);
@@ -335,8 +342,8 @@ export const chatTurn: TurnFn = async (req) => {
       }
       throw new ModelHttpError(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`, res.status, retryAfter(res));
     }
-    if (req.onText && /text\/event-stream/i.test(res.headers.get("content-type") ?? "")) return await readStream(res, req.onText, clock.heard);
-    if (req.onText && res.body && !/json/i.test(res.headers.get("content-type") ?? "")) return await readStream(res, req.onText, clock.heard);
+    if (req.onText && /text\/event-stream/i.test(res.headers.get("content-type") ?? "")) return await readStream(res, req.onText, clock.heard, req.onThinking);
+    if (req.onText && res.body && !/json/i.test(res.headers.get("content-type") ?? "")) return await readStream(res, req.onText, clock.heard, req.onThinking);
     const data = (await res.json()) as {
       usage?: ReportedTokens;
       choices?: { finish_reason?: string | null; message?: Reasoned & { tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];

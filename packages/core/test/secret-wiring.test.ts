@@ -86,7 +86,9 @@ async function setup(isOwnerKnown = true) {
   const sent: TurnRequest[] = [];
   let plan: Turn[] = [];
   const turn: TurnFn = async (req) => {
-    sent.push(structuredClone({ ...req, signal: undefined, onText: undefined, onUsage: undefined }));
+    sent.push(structuredClone({ ...req, signal: undefined, onText: undefined, onThinking: undefined, onUsage: undefined }));
+    // It thinks of the value each time: that must be hidden as well as what it says.
+    req.onThinking?.(`The key is ${VALUE}`);
     const lastUser = req.messages.map((m) => m.role).lastIndexOf("user");
     const done = req.messages.slice(lastUser + 1).filter((m) => m.role === "tool").length;
     return plan[done] ?? { content: "Finished.", toolCalls: [] };

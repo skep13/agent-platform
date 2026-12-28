@@ -22,11 +22,12 @@ function shortArguments(raw: string): string {
 
 function slim(m: AgentMessage): AgentMessage {
   if (m.role === "tool") return { ...m, content: clip(m.content, TOOL_RESULT_CHARS) };
-  if (m.role === "assistant" && "toolCalls" in m) return { ...m, toolCalls: m.toolCalls.map((c) => ({ ...c, arguments: shortArguments(c.arguments) })) };
-  return { role: m.role, content: m.content ?? "" } as AgentMessage;
+  const thought = "thought" in m && m.thought ? { thought: { ...m.thought, text: clip(m.thought.text, TOOL_RESULT_CHARS) } } : {};
+  if (m.role === "assistant" && "toolCalls" in m) return { ...m, ...thought, toolCalls: m.toolCalls.map((c) => ({ ...c, arguments: shortArguments(c.arguments) })) };
+  return { role: m.role, content: m.content ?? "", ...thought } as AgentMessage;
 }
 
-const sizeOf = (m: AgentMessage): number => (m.content?.length ?? 0) + ("toolCalls" in m ? m.toolCalls.reduce((n, c) => n + c.arguments.length, 0) : 0);
+const sizeOf = (m: AgentMessage): number => (m.content?.length ?? 0) + ("thought" in m ? (m.thought?.text.length ?? 0) : 0) + ("toolCalls" in m ? m.toolCalls.reduce((n, c) => n + c.arguments.length, 0) : 0);
 
 /** Adds what a summary just replaced. The oldest goes first once there is too much to keep. */
 export function addEarlier(earlier: AgentMessage[], forgotten: AgentMessage[]): AgentMessage[] {

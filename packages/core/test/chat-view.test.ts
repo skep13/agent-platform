@@ -16,6 +16,13 @@ describe("the steps of a chat that was opened again", () => {
     expect(lineOf("run_command", '{"command":"npm  test\\n--run"}')?.text).toBe("run_command npm test --run");
   });
 
+  it("have the thinking before the reply it led to", () => {
+    const thought = { text: "Look first.", seconds: 4 };
+    const history: AgentMessage[] = [{ role: "assistant", content: "Reading.", toolCalls: [{ id: "c", name: "read_file", arguments: '{"path":"a"}' }], thought }, { role: "assistant", content: "Done.", thought }];
+    expect(viewOf(history).map((v) => `${v.role}: ${v.text}`)).toEqual(["thinking: Look first.", "assistant: Reading.", "tool: read_file a", "thinking: Look first.", "assistant: Done."]);
+    expect(viewOf(history)[0]!.seconds).toBe(4);
+  });
+
   it("show the name alone when the arguments cannot be read", () => {
     for (const args of ["", "{}", '{"path":', "[1]", '{"depth":2}']) expect(lineOf("list_files", args)?.text).toBe("list_files");
   });

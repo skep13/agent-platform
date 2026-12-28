@@ -331,6 +331,8 @@ Choose the model button under the message box. **Context** is how full the chat 
 
 With a Claude or ChatGPT model you can also set **Thinking**, from Low to Maximum. More helps with hard work, takes longer and uses more of your plan. **Automatic** leaves it to the model. Older versions of Claude are under **Older versions**.
 
+While a model thinks, you see its thinking above the answer. It then folds into one line, such as "Thought for 12 seconds", which you can open. Local models show all of it, if their server sends it. Claude and ChatGPT show a summary, or nothing when they send none.
+
 ### Where does Oriel keep my things?
 Also: privacy private data sent stored who can see telegram discord key secrets profile
 

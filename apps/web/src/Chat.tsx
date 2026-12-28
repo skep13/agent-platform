@@ -11,7 +11,7 @@ import { initialOf, YouPanel } from "./you-panel";
 import { Settings, SETTINGS_PANELS, type SettingsPanel } from "./settings-panel";
 import { InsidePanel } from "./inside-panel";
 import { groupsOf, sideOf, type Side } from "./sides";
-import { blocksOf, doingNow, Steps } from "./steps";
+import { blocksOf, doingNow, Steps, thinkOn, thoughtOver } from "./steps";
 import { Icon } from "./tool-look";
 import { Working } from "./working";
 import { api, type Info, type Model } from "./api";
@@ -218,8 +218,8 @@ export function Chat() {
     [fail],
   );
 
-  const linesOf = (messages: { role: string; text: string; output?: string }[]) =>
-    messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text }));
+  const linesOf = (messages: { role: string; text: string; output?: string; seconds?: number }[]) =>
+    messages.map((m): Line => (m.role === "thinking" ? { kind: "thinking", text: m.text, seconds: m.seconds } : m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text }));
 
   const keepSide = (to: Side) => {
     setSide(to);
@@ -282,6 +282,8 @@ export function Chat() {
       if (e.type === "user") (add({ kind: "you", text: e.text }), patchOpen({ last: null }));
       else if (e.type === "text")
         setLines((all) => (all.at(-1)?.kind === "agent" ? [...all.slice(0, -1), { kind: "agent", text: all.at(-1)!.text + e.delta }] : [...all, { kind: "agent", text: e.delta }]));
+      else if (e.type === "thinking") setLines((all) => thinkOn(all, e.delta));
+      else if (e.type === "thought") setLines((all) => thoughtOver(all, e.seconds));
       else if (e.type === "step_start") add({ kind: "tool", text: e.call, running: true });
       else if (e.type === "step")
         setLines((all) => {
@@ -307,10 +309,10 @@ export function Chat() {
       } else if (e.type === "pull") patchOpen({ pull: e.pull ?? undefined });
       else if (e.type === "handoff") add({ kind: "note", text: `Handed off to job ${String(e.task).slice(0, 8)}: ${e.request}` });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
-      else if (e.type === "error") (add({ kind: "note", text: e.message }), patchOpen({ last: e.facts ?? null }));
+      else if (e.type === "error") (setLines((all) => thoughtOver(all)), add({ kind: "note", text: e.message }), patchOpen({ last: e.facts ?? null }));
       else if (e.type === "notice") add({ kind: "note", text: e.text });
       else if (e.type === "done") {
-        setLines((all) => all.map((l) => (l.kind === "tool" && l.running ? { ...l, running: false, ok: false } : l)));
+        setLines((all) => thoughtOver(all).map((l) => (l.kind === "tool" && l.running ? { ...l, running: false, ok: false } : l)));
         void notify(`${nameRef.current} finished`, e.summary || "Your answer is ready.");
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         if (e.stopReason === "stuck") add({ kind: "note", text: "Stopped because it kept repeating the same step." });
@@ -741,7 +743,7 @@ export function Chat() {
             )}
             {blocksOf(lines).map((b) =>
               "steps" in b ? (
-                <Steps key={b.at} steps={b.steps} />
+                <Steps key={`${open?.id} ${b.at}`} steps={b.steps} />
               ) : b.line.kind === "agent" ? (
                 <div key={b.at} className="agent">
                   <Face />

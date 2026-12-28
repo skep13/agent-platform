@@ -1,4 +1,5 @@
 import type { ChatMessage, ProviderConfig, Usage } from "@agent-platform/registry";
+import type { Thought } from "./thought.js";
 
 /** The model server answered with an error status. */
 export class ModelHttpError extends Error {
@@ -27,8 +28,8 @@ export interface ToolCall {
 }
 
 export type AgentMessage =
-  | ChatMessage
-  | { role: "assistant"; content: string | null; toolCalls: ToolCall[] }
+  | (ChatMessage & { thought?: Thought })
+  | { role: "assistant"; content: string | null; toolCalls: ToolCall[]; thought?: Thought }
   | { role: "tool"; toolCallId: string; content: string };
 
 export interface TurnRequest {
@@ -44,13 +45,15 @@ export interface TurnRequest {
   signal?: AbortSignal;
   /** When set, the reply is streamed and each piece of visible text goes here as it arrives. */
   onText?: (delta: string) => void;
+  /** With `onText`: what the model says to itself first, where the server sends it. */
+  onThinking?: (delta: string) => void;
 }
 
 export interface Turn {
   usage?: Usage;
   /** The reply hit the token limit, so its end is missing. */
   cut?: boolean;
-  /** The model reasoned before this reply. Its reasoning is not kept. */
+  /** The model reasoned before this reply. */
   thought?: boolean;
   content: string;
   toolCalls: ToolCall[];

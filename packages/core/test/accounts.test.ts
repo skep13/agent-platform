@@ -101,7 +101,13 @@ describe("a turn by an account", () => {
     const chats = new ChatService({ registry, accounts, turn: async () => ({ content: "", toolCalls: [] }), home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => dir });
     await expect(chats.create({ repo: dir })).rejects.toThrow(/No model|No worker/);
     const { id } = await chats.create({ repo: dir, model: "claude/sonnet" });
+    // Opened while it works, the message is in the events and not in what was said before.
+    const midway: unknown[] = [];
+    const stop = await chats.subscribe(id, 0, (_seq, e) => void (e.type === "user" && chats.get(id).then((v) => midway.push(v.messages, v.chat.status))));
     expect(await chats.ask(id, "Change a.txt")).toBe("I changed it.");
+    stop();
+    expect(midway).toEqual([[], "running"]);
+    expect((await chats.get(id)).messages.map((m) => m.text)).toEqual(["Change a.txt", "I changed it."]);
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("a\n");
     expect((await chats.diff(id)).files).toEqual(["M a.txt"]);
     await expect(chats.compact(id)).rejects.toThrow("by themselves");
@@ -130,6 +136,8 @@ describe("a turn by an account", () => {
 
   const CLAUDE = `(m, out) => {
     if (m.type === "user") {
+      out({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "thinking" } } });
+      out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "It wants a push." } } });
       out({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
       out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Let me " } } });
       out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "push." } } });
@@ -145,6 +153,8 @@ describe("a turn by an account", () => {
     if (m.method === "initialize") out({ id: m.id, result: {} });
     if (m.method === "thread/start") out({ id: m.id, result: { thread: { id: "th" } } });
     if (m.method === "turn/start") {
+      out({ method: "item/started", params: { item: { type: "reasoning", id: "r" } } });
+      if (m.params.summary) out({ method: "item/reasoning/summaryTextDelta", params: { itemId: "r", summaryIndex: 0, delta: "It wants a push." } });
       out({ method: "item/agentMessage/delta", params: { itemId: "a", delta: "Let me " } });
       out({ method: "item/agentMessage/delta", params: { itemId: "a", delta: "push." } });
       out({ id: 90, method: "item/commandExecution/requestApproval", params: { command: "git push", reason: "Push it" } });
@@ -165,11 +175,14 @@ describe("a turn by an account", () => {
       const pieces: string[] = [];
       const steps: unknown[] = [];
       const asked: unknown[] = [];
-      const answer = await accounts.run(accounts.models()[0]!, { prompt: "Push", cwd: temp("cwd"), may, signal: new AbortController().signal, onText: (t) => pieces.push(t), onStep: (s) => steps.push(s), ...(yes === undefined ? {} : { approve: async (r) => (asked.push(r), yes) }) });
-      return { pieces, steps, asked, answer };
+      const thoughts: string[] = [];
+      const answer = await accounts.run(accounts.models()[0]!, { prompt: "Push", cwd: temp("cwd"), may, signal: new AbortController().signal, onText: (t) => pieces.push(t), onThinking: (t) => thoughts.push(t), onStep: (s) => steps.push(s), ...(yes === undefined ? {} : { approve: async (r) => (asked.push(r), yes) }) });
+      return { pieces, thoughts, steps, asked, answer };
     };
     const allowed = await run(true, "edit");
     expect(allowed.pieces).toEqual(["Let me ", "push."]);
+    // An empty piece first: it has begun to think.
+    expect(allowed.thoughts).toEqual(["", "It wants a push."]);
     expect(allowed.asked).toEqual([{ command: "git push", reason: expect.stringContaining("Push it") }]);
     expect(allowed.steps).toEqual([{ call: "git push", ok: true, output: "pushed", did: { tool: "run_command", args: { command: "git push" } } }]);
     expect(allowed.answer).toBe(`Pushed.${limits}`);

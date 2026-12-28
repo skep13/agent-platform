@@ -7,5 +7,6 @@ export * from "./mask.js";
 export * from "./outgoing.js";
 export * from "./private-keys.js";
 export * from "./safety.js";
+export * from "./thought.js";
 export * from "./tools.js";
 export * from "./turns.js";

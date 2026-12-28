@@ -202,7 +202,7 @@ export interface ChatSummary {
 }
 
 export interface ChatMessage {
-  role: "user" | "assistant" | "tool";
+  role: "user" | "assistant" | "tool" | "thinking";
   text: string;
 }
 

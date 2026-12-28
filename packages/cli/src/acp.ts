@@ -31,7 +31,7 @@ const CORE_REFUSALS: Record<number, string> = {
 };
 type ObjectValue = Record<string, unknown>;
 type RpcId = string | number;
-type CoreEvent = ChatEvent | { type: "step_start"; call: string };
+type CoreEvent = ChatEvent | { type: "step_start"; call: string } | { type: "thinking"; delta: string };
 type ApprovalEvent = Extract<ChatEvent, { type: "approval" }>;
 type QuestionClosure = "client" | "core" | "timeout" | "cancel" | "ended";
 interface Turn {
@@ -238,6 +238,7 @@ export async function serveAcp(client: Client, input: Readable, output: Writable
         if (cancelled() && (e.type === "done" || e.type === "error")) return { stopReason: "cancelled" };
         if (turn.cancel.signal.aborted) continue;
         if (e.type === "text") { streamed = true; await text(session, e.delta); }
+        else if (e.type === "thinking") await update(session, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: e.delta } });
         else if (e.type === "step_start") {
           toolId = `tool-${++nextId}`;
           await update(session, { sessionUpdate: "tool_call", toolCallId: toolId, title: e.call, status: "in_progress" });

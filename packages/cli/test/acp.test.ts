@@ -110,6 +110,7 @@ describe("ACP bridge", () => {
         emit({ type: "user", text: body.text.trim(), attached: [] });
         if (mode === "permission") emit(approval);
         if (mode === "normal") {
+          emit({ type: "thinking", delta: "hm" });
           emit({ type: "text", delta: "hello" });
           emit({ type: "step_start", call: "read_file" });
           emit({ type: "step", call: "read_file", ok: true, output: "contents" });
@@ -184,6 +185,7 @@ describe("ACP bridge", () => {
     expect((await wait(m => m.id === id)).result).toEqual({ stopReason: "end_turn" });
     const updates = messages.filter(m => m.method === "session/update").map(m => m.params.update);
     expect(updates).toContainEqual({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hello" } });
+    expect(updates).toContainEqual({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hm" } });
     expect(updates).toContainEqual(expect.objectContaining({ sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: "contents" } }] }));
     expect(JSON.stringify(updates)).toContain("+++ b/a.txt");
     const second = send("session/prompt", { sessionId, prompt: [{ type: "resource_link", uri: "file:///srv/project/a.txt", name: "a.txt" }, { type: "text", text: "again" }] });
