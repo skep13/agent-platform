@@ -33,7 +33,7 @@ try {
   mkdirSync(dirname(image), { recursive: true });
   for (let attempt = 1; ; attempt++) {
     try {
-      run("hdiutil", "create", "-srcfolder", stage, "-volname", productName, "-fs", "HFS+", "-format", "UDZO", "-ov", image);
+      run("hdiutil", "create", "-srcfolder", stage, "-volname", productName, "-fs", "HFS+", "-format", "ULMO", "-ov", image);
       break;
     } catch (e) {
       if (attempt === TRIES) throw e;
