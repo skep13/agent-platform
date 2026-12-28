@@ -16,8 +16,10 @@ Everything the build brings in is fixed in that file: each action at a commit, a
 that goes in the app at a version and checksum. To move to a newer Node.js, change
 `NODE_VERSION` and the two `node_sha256` values (from
 `https://nodejs.org/dist/v<version>/SHASUMS256.txt`) together. The app is compiled first,
-without the secrets (`build:release:app`); only the step that signs and makes the disk image
-(`build:release:bundle`) has them.
+without the secrets (`build:release:app`); only the step that signs and notarises
+(`build:release:bundle`) has them. The disk image is made last, from the checked app, by
+`scripts/make-dmg.mjs` (`build:release:dmg`). The image itself isn't signed: Gatekeeper checks
+the app inside it, which carries its own signature and notarisation ticket.
 
 ## One-time setup
 

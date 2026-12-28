@@ -299,11 +299,12 @@ describe.runIf(Boolean(findChrome()))("a job with a browser, with real Chrome", 
     const { id } = (await env.start()).body;
     const question = await nextQuestion(env.tasks, id);
     const realNow = Date.now.bind(Date);
-    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + A_DAY_MS);
+    // The day passes while the model works: the time a question is open does not count.
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + (env.asked.length > 2 ? A_DAY_MS : 0));
     try {
       await env.ask(`/api/tasks/${id}/approvals/${question.id}`, { decision: "deny" });
       expect((await env.ended(id)).result).toContain("ran out of time");
-      expect([isGone(), profilesIn(PROFILES), env.asked.length]).toEqual([true, [], 2]);
+      expect([isGone(), profilesIn(PROFILES), env.asked.length]).toEqual([true, [], 3]);
     } finally {
       clock.mockRestore();
     }

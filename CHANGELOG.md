@@ -29,6 +29,8 @@ change between versions. Newest first.
 - **Drawn icons everywhere.** The app no longer uses emoji or text symbols as icons, so it looks the same on every computer.
 - **Web search says when it was refused.** DuckDuckGo sometimes blocks searches it thinks a robot made. Oriel took that for "no results", and now
   tells you.
+- **A late yes no longer ends the answer.** The time Oriel waits for you to allow something used to count towards its time limit, so it could stop
+  right after your yes.
 - A Claude or ChatGPT chat that was opened while it worked no longer shows your message twice.
 - **Chat reads a folder's readme** before it works on the files, and puts a file you name without a folder in the top one.
 - **Auto stops less.** Its safety check no longer asks you when its own answer was only hard to read, and lets a program you asked for have the setting it needs.

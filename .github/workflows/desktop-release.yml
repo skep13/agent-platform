@@ -91,6 +91,7 @@ jobs:
           for i in $(seq 1 30); do grep -q '^annex-ready ' "$home/core.log" && break; sleep 1; done
           cat "$home/core.log"
           grep -q '^annex-ready ' "$home/core.log"
+      - run: npm -w @agent-platform/desktop run build:release:dmg
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: oriel-macos-${{ matrix.arch }}-${{ env.SIGNED }}

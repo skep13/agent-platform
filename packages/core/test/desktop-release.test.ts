@@ -57,6 +57,14 @@ describe("the macOS release workflow, which holds the signing secrets", () => {
     }
   });
 
+  it("makes the disk image last, without the secrets, and not with Tauri, whose eject times out on Intel", () => {
+    const at = (part: string) => steps.findIndex((step) => step.run?.includes(part));
+    expect(at("build:release:dmg")).toBeGreaterThan(at("codesign --verify"));
+    expect(at("build:release:dmg")).toBeLessThan(steps.findIndex((step) => step.uses?.startsWith("actions/upload-artifact@")));
+    const { scripts } = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../apps/desktop/package.json"), "utf8")) as { scripts: Record<string, string> };
+    expect(scripts["build:release:bundle"]).not.toContain("dmg");
+  });
+
   it("puts no expression inside a script", () => {
     for (const step of steps) expect(step.run ?? "").not.toContain("${{");
   });

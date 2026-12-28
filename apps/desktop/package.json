@@ -8,9 +8,10 @@
     "build": "node scripts/bundle-core.mjs && tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
     "build:bare": "tauri build --bundles app",
     "dev": "tauri dev",
-    "build:release": "npm run build:release:app && npm run build:release:bundle",
+    "build:release": "npm run build:release:app && npm run build:release:bundle && npm run build:release:dmg",
     "build:release:app": "node scripts/bundle-core.mjs && tauri build --no-bundle --config src-tauri/tauri.bundle.conf.json",
-    "build:release:bundle": "tauri bundle --bundles app,dmg --config src-tauri/tauri.bundle.conf.json"
+    "build:release:bundle": "tauri bundle --bundles app --config src-tauri/tauri.bundle.conf.json",
+    "build:release:dmg": "node scripts/make-dmg.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"

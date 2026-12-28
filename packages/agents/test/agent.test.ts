@@ -16,6 +16,26 @@ const start = (turn: AgentOptions["turn"], tools: Tool[], over: Partial<AgentOpt
 
 const inOrder = (replies: Turn[]) => async () => replies.shift()!;
 
+describe("the time limit", () => {
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const asks = toolNamed("search", async (_, ctx) => ((await ctx.approve!({ command: "search", reason: "" })) ? ok("found") : ok("refused")));
+
+  it("does not count the time the owner takes to answer", async () => {
+    const result = await start(inOrder([use("search"), say("the answer")]), [asks], { maxMillis: 1000, approve: async () => (await wait(1300), true) });
+    expect(result).toMatchObject({ stopReason: "finished", summary: "the answer" });
+  });
+
+  it("counts two questions at once only once, and the work itself still counts", async () => {
+    const both = toolNamed("both", async (_, ctx) => {
+      await Promise.all([ctx.approve!({ command: "a", reason: "" }), ctx.approve!({ command: "b", reason: "" })]);
+      await wait(700);
+      return ok("done");
+    });
+    const result = await start(inOrder([use("both"), say("too late")]), [both], { maxMillis: 500, approve: async () => (await wait(600), true) });
+    expect(result.stopReason).toBe("out_of_time");
+  });
+});
+
 describe("rules a caller cannot leave out", () => {
   it("refuses a tool call that holds the stand-in for a hidden secret, and the tool never runs", async () => {
     let runs = 0;
