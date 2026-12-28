@@ -30,6 +30,10 @@ change between versions. Newest first.
 - **Quicker answers with ChatGPT's Astra models in Code.** Automatic uses Medium thinking there, which solved as much as High in half the time.
 - **Local models miss less when they code.** After a function takes something else, Oriel names the files that use it and weren't changed. It also shows
   lines like the one that was fixed. A test command that ran no test no longer counts as a failed one.
+- **Sixteen new skills in the store.** Six for design and web pages: deciding on a look, Tailwind CSS (versions 3 and 4), components, layout on every
+  screen, accessibility and design review. Ten for everyday work: using a computer by its screen, using websites, research, finding the cause of a bug,
+  sums and data, tidying files, pull requests, other machines, tests and plain writing. Accept the ones you want in the **Skills store**, then install them.
+- **Local models open skills more often.** Oriel now tells a model to load the skill that fits before it starts, not only that it can.
 
 ## 0.2.1 · 2026-12-27
 

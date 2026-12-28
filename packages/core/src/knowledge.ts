@@ -301,7 +301,7 @@ export function knowledgePrompt(home: string, view: DataView = OPEN_VIEW, projec
   const skills = listSkills(home);
   return [
     notesPrompt(home, view, project),
-    skills.length ? `Skills you can load with use_skill when the task matches:\n${skills.map((s) => `- ${s.name}: ${s.description}`).join("\n")}` : "",
+    skills.length ? `Skills: instructions for a kind of work. Before you start on a task, load the one that fits with use_skill, also when you think you know how:\n${skills.map((s) => `- ${s.name}: ${s.description}`).join("\n")}` : "",
   ]
     .concat(`${canSearch ? "Use search_chats to recall earlier work. " : ""}After a task with several steps that is likely to come up again, you may offer it as a skill with propose_skill; the owner decides.${skills.length ? " If a skill you used was wrong or missed a step, offer the fix with improve_skill." : ""}`)
     .filter(Boolean)
