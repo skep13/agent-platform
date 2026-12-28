@@ -28,7 +28,8 @@ Write them down as CSS variables, then use nothing else.
 - Align to few edges. Left-align text. Centre only short headings.
 - Keep lines of text to 45 to 75 characters (`max-width: 65ch`).
 - Numbers in columns: right-aligned, `font-variant-numeric: tabular-nums`.
-- Use real content. Write the actual words, with a long name and an empty list among them. Never invent customers, quotes, awards or figures.
+- Use the words and facts you were given. Prices, addresses, phone numbers, email addresses, opening times, names, reviews and figures come from the owner or the project. If one is missing, leave it out, or put `[price]` in its place, and list the gaps when you report. Never make one up, not even as an example.
+- Try it with a long name and with an empty list.
 
 ## Signs of a design nobody decided
 
@@ -36,7 +37,7 @@ Take these out unless the project's look asks for them:
 
 - a purple to blue gradient, gradient text, glowing blurs behind the header
 - three equal cards, each with an icon in a tinted circle, a heading and two lines
-- a small pill label above every heading, and a badge on everything
+- a small label in capitals above the heading, numbers such as 01 and 02 in front of headings, a badge on everything
 - emoji as icons
 - a card inside a card inside a card
 - everything centred, everything fading in on scroll
