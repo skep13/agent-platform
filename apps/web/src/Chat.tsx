@@ -26,7 +26,7 @@ import { PairPhone } from "./pair-phone";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = SettingsPanel | "settings" | "files" | "folder" | "changes" | "preview" | "pull" | null;
+type Panel = SettingsPanel | "settings" | "files" | "folder" | "changes" | "preview" | "pull" | null | "schedules";
 const TITLES = { pull: "Pull request", settings: "Settings", you: "Your profile", look: "Your agent", updates: "Updates", preview: "Preview", files: "Shared files", folder: "Open a folder", changes: "Changes", models: "Models", accounts: "Accounts", memory: "Memory", skills: "Skills", store: "Skills store", inside: "Everything it uses", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
 const LIST_MS = 15_000;
 const AWAY_MS = 10_000;
@@ -580,12 +580,14 @@ export function Chat() {
     if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
   };
 
+  /** What a job did by itself is under Scheduled jobs, not among the chats. */
+  const [talks, runs] = useMemo(() => [chats.filter((c) => c.job === undefined), chats.filter((c) => c.job !== undefined)], [chats]);
   const groups = useMemo(() => {
-    const found = chats.filter((c) => `${c.title} ${folderName(c.repo)}`.toLowerCase().includes(search.toLowerCase()));
+    const found = talks.filter((c) => `${c.title} ${folderName(c.repo)}`.toLowerCase().includes(search.toLowerCase()));
     return groupsOf(found, side, folder);
-  }, [chats, search, side, folder]);
+  }, [talks, search, side, folder]);
   /** Work under way on the side that is not shown, so it isn't missed. */
-  const busyElsewhere = chats.some((c) => c.status !== "idle" && sideOf(c.repo, folder) !== side);
+  const busyElsewhere = talks.some((c) => c.status !== "idle" && sideOf(c.repo, folder) !== side);
   /** Code needs a project before anything can be asked. */
 
   if (signedOut)
@@ -641,7 +643,7 @@ export function Chat() {
             </button>
           ))}
         </div>
-        <button className="primary" onClick={blank}>＋ {side === "code" ? "New session" : "New chat"}</button>
+        <button className="primary" onClick={blank}><Icon name="plus" size={14} /> {side === "code" ? "New session" : "New chat"}</button>
         <input className="search" placeholder={side === "code" ? "Search sessions" : "Search chats"} value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
         <nav className="history">
           {groups.map(([day, list]) => (
@@ -655,9 +657,9 @@ export function Chat() {
                     {side === "code" && <small>{dayOf(c.updated)}</small>}
                   </button>
                   {open && open.id !== c.id && (
-                    <button className="row-delete row-beside" onClick={() => setBeside(beside === c.id ? null : c.id)} aria-label={`Show ${c.title} beside this one`} title="Show beside this one">◫</button>
+                    <button className="row-delete row-beside" onClick={() => setBeside(beside === c.id ? null : c.id)} aria-label={`Show ${c.title} beside this one`} title="Show beside this one"><Icon name="beside" size={14} /></button>
                   )}
-                  <button className="row-delete" onClick={() => void remove(c)} aria-label={`Delete ${c.title}`}>✕</button>
+                  <button className="row-delete" onClick={() => void remove(c)} aria-label={`Delete ${c.title}`}><Icon name="close" size={14} /></button>
                 </div>
               ))}
             </section>
@@ -666,6 +668,7 @@ export function Chat() {
         </nav>
         <div className="rail-links">
           <a href="#tasks"><Icon name="list" size={18} /> Tasks</a>
+          <button onClick={() => (setPanel("schedules"), setMenu(false))}><Icon name="clock" size={18} /> Scheduled jobs {runs.some((r) => r.status !== "idle") && <span className="tool-dot tc-live" title="Working" />}</button>
           <button onClick={() => (setPanel("files"), setMenu(false))}><Icon name="folder" size={18} /> Files <em>{files.length || ""}</em></button>
           <button onClick={() => (setPanel("settings"), setMenu(false))}>{initialOf(you) ? <span className="me-mark" aria-hidden="true">{initialOf(you)}</span> : <Icon name="settings" size={18} />} Settings</button>
         </div>
@@ -673,7 +676,7 @@ export function Chat() {
 
       <main className="tc-main">
         <header className="head">
-          <button className="menu-button" onClick={() => setMenu(!menu)} aria-label="Chats">☰</button>
+          <button className="menu-button" onClick={() => setMenu(!menu)} aria-label="Chats"><Icon name="menu" size={18} /></button>
           <div className="head-title">
             <strong>{open?.title ?? (side === "code" ? "New session" : "New chat")}</strong>
             {open && <small>{folderName(open.repo)}{open.branch ? ` · ${open.branch}` : open.mode === "plan" ? " · read only" : ""}</small>}
@@ -818,7 +821,7 @@ export function Chat() {
               <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={needsSetup ? "Chat starts once a folder is set" : needsProject ? "Choose a project first" : busy ? `Add something while ${name} works` : `Message ${name}`} disabled={needsSetup || needsProject} aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
-                  ＋<span className="wide-only"> Files</span>
+                  <Icon name="plus" size={14} /><span className="wide-only"> Files</span>
                   <input type="file" aria-label="Add files" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
                 </label>
                 {side === "code" && <PlaceMenu place={at} repos={repos} folders={folders} canOpen={canOpen} disabled={busy || needsSetup} pick={workIn} browse={browse} />}
@@ -826,12 +829,12 @@ export function Chat() {
                 {(open ? open.canAct : !needsProject) && <ModeMenu way={open ? wayOf(open) : ways[side]} disabled={busy} pick={setWay} />}
                 <span className="spacer" />
                 {busy && text.trim() && (
-                  <button className="send" onClick={() => void send()} aria-label="Send while it works">↑</button>
+                  <button className="send" onClick={() => void send()} aria-label="Send while it works"><Icon name="up" size={16} /></button>
                 )}
                 {busy ? (
-                  <button className="send stop" onClick={() => act("stop")} aria-label="Stop">■</button>
+                  <button className="send stop" onClick={() => act("stop")} aria-label="Stop"><Icon name="stop" size={16} /></button>
                 ) : (
-                  <button className="send" disabled={!text.trim()} onClick={() => void send()} aria-label="Send">↑</button>
+                  <button className="send" disabled={!text.trim()} onClick={() => void send()} aria-label="Send"><Icon name="up" size={16} /></button>
                 )}
               </div>
             </div>
@@ -842,15 +845,15 @@ export function Chat() {
       {beside && (
         <section className="beside" aria-label="Second chat">
           <iframe key={beside} src={`/?beside#chat/${beside}`} title="Second chat" />
-          <button className="beside-close" onClick={() => setBeside(null)} aria-label="Close the second chat">✕</button>
+          <button className="beside-close" onClick={() => setBeside(null)} aria-label="Close the second chat"><Icon name="close" size={14} /></button>
         </section>
       )}
       {panel && (
         <aside className="drawer">
           <header>
-            {(SETTINGS_PANELS as readonly string[]).includes(panel) && <button className="back" onClick={() => setPanel("settings")}>‹ Settings</button>}
+            {(SETTINGS_PANELS as readonly string[]).includes(panel) && <button className="back" onClick={() => setPanel("settings")}><Icon name="left" size={13} /> Settings</button>}
             <h2>{TITLES[panel]}</h2>
-            <button onClick={() => setPanel(null)} aria-label="Close">✕</button>
+            <button onClick={() => setPanel(null)} aria-label="Close"><Icon name="close" size={14} /></button>
           </header>
           {panel === "settings" && <Settings online={online.length} you={you?.callMe || you?.name || ""} open={setPanel} commands={() => setPalette("")} secondLook={<SecondLook fail={fail} />} />}
           {panel === "you" && <YouPanel fail={fail} saved={setYou} />}
@@ -861,7 +864,7 @@ export function Chat() {
           {panel === "skills" && <Skills fail={fail} use={(name) => (setText(`Use the ${name} skill. `), setPanel(null), input.current?.focus())} />}
           {panel === "store" && <SkillsStore fail={fail} />}
           {panel === "inside" && <InsidePanel open={setPanel} fail={fail} />}
-          {panel === "schedules" && <Schedules fail={fail} show={(id) => (setPanel(null), void refresh().then(() => show(id)).catch(fail))} />}
+          {panel === "schedules" && <Schedules fail={fail} runs={runs} current={open?.id} remove={remove} show={(id) => (setPanel(null), void refresh().then(() => show(id)).catch(fail))} />}
           {panel === "runs" && <RunsView skin="desktop" fail={fail} />}
           {panel === "watchers" && <WatchersView skin="desktop" fail={fail} />}
           {panel === "secrets" && <Secrets />}

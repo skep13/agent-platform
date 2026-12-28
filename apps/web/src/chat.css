@@ -58,6 +58,14 @@
 .annex .rail-links button, .rail-links a { display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 8px 12px; color: var(--ink); text-decoration: none; text-align: left; border-radius: var(--r); }
 .annex .rail-links button:hover, .rail-links a:hover { background: var(--raised); }
 .rail-links .icon { color: var(--dim); }
+.rail-links .tool-dot { margin-left: auto; }
+.drawer .runs { list-style: none; margin: 8px -8px; padding: 0; }
+.runs li { display: flex; align-items: center; border-radius: var(--r-sm); }
+.annex .runs button { display: flex; align-items: center; justify-content: flex-start; width: auto; gap: 8px; margin: 0; background: none; border: 0; padding: 7px 8px; color: var(--dim); }
+.annex .runs li button:first-child { flex: 1; color: var(--ink); text-align: left; }
+.runs li:hover, .runs li.tc-on { background: var(--raised); }
+.annex :is(.send, .menu-button, .row-delete, .beside-close, .drawer header button, .browser header button) .icon { display: block; }
+.annex :is(button, a, label) > .icon { vertical-align: -2px; }
 .rail-links em { margin-left: auto; color: var(--dim); font-style: normal; font-size: 0.75rem; }
 
 /* The page is a rounded sheet beside the sidebar. */
@@ -100,8 +108,8 @@
 .tool { margin: 4px 0 4px 36px; border-radius: var(--r); background: var(--panel); font-size: 0.8125rem; overflow: hidden; }
 div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
 .tool summary { cursor: pointer; list-style: none; }
-.tool summary::after { content: "▸"; color: var(--dim); margin-left: auto; }
-.tool[open] summary::after { content: "▾"; }
+.tool summary::after { color: var(--dim); margin: 0 0 0 auto; }
+.tool summary::before { content: none; }
 .tool-args { color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
 .tool pre { font: 0.75rem var(--mono); margin: 0; padding: 10px; border-top: 1px solid var(--line); max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-icon { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--raised); color: var(--dim); }
@@ -167,8 +175,8 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .folder-picker { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .folder-picker li span { display: flex; align-items: center; gap: 8px; }
 .folder-picker .actions { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 10px 0; background: var(--panel); }
-.annex .send { width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; font-weight: 700; flex: none; }
-.annex .send.stop { background: var(--red); border-color: var(--red); font-size: 0.6875rem; }
+.annex .send { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; font-weight: 700; flex: none; }
+.annex .send.stop { background: var(--red); border-color: var(--red); }
 .suggest, .drawer ul { list-style: none; margin: 0; padding: 0; }
 .suggest { position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; max-height: 280px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 6px; z-index: 5; }
 .annex .suggest button, .annex .palette button { display: flex; gap: 12px; width: 100%; text-align: left; background: none; border: 0; border-radius: var(--r); }
@@ -345,10 +353,8 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 
 /* Steps that follow each other, folded into a sentence that says what they come to. */
 .steps { margin: 6px 0 6px 36px; }
-.steps > summary { display: flex; align-items: baseline; gap: 10px; padding: 4px 0; cursor: pointer; list-style: none; color: var(--dim); font-size: 0.875rem; }
-.steps > summary::-webkit-details-marker { display: none; }
-.steps > summary::before { content: "▸"; flex: none; }
-.steps[open] > summary::before { content: "▾"; }
+.steps > summary { display: flex; align-items: center; gap: 10px; padding: 4px 0; cursor: pointer; color: var(--dim); font-size: 0.875rem; }
+.steps > summary::before { margin: 0; }
 .steps > summary:hover .steps-said { color: var(--ink); }
 .steps-said { overflow-wrap: anywhere; min-width: 0; }
 .steps small { flex: none; margin-left: auto; font-size: 0.75rem; }
@@ -373,7 +379,7 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .setup li { counter-increment: step; position: relative; display: grid; gap: 6px; padding: 16px 0 16px 38px; }
 .setup li + li { border-top: 1px solid var(--line); }
 .setup li::before { content: counter(step); position: absolute; left: 4px; top: 16px; font: 0.8125rem/1.7 var(--mono); color: var(--dim); }
-.setup li.done::before { content: "✓"; color: var(--ok); }
+.annex .setup li.done::before { content: ""; top: 20px; width: 15px; height: 15px; color: var(--ok); background: currentColor; -webkit-mask: var(--shape) center / contain no-repeat; mask: var(--shape) center / contain no-repeat; --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
 .setup li b { font-weight: 600; }
 .setup li span { color: var(--dim); font-size: 0.8125rem; }
 .setup pre { margin: 0; padding: 10px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); overflow: auto; }

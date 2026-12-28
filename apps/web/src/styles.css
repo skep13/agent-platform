@@ -102,7 +102,11 @@ code, pre { font-family: var(--mono); font-size: 0.7812rem; }
 .step-meta { margin-left: auto; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .step p { margin: 4px 0 0; }
 details { margin-top: 6px; }
-summary { cursor: pointer; color: var(--accent); font-size: 0.8125rem; }
+summary { cursor: pointer; color: var(--accent); font-size: 0.8125rem; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+/* The arrow of a fold is drawn, in the text's colour, in place of the browser's own. */
+summary::before, .tool summary::after { content: ""; display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; background: currentColor; --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E"); -webkit-mask: var(--shape) center / contain no-repeat; mask: var(--shape) center / contain no-repeat; }
+details[open] > summary::before, .tool[open] summary::after { transform: rotate(90deg); }
 details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid var(--line); }
 
 .subtasks-item { list-style: none; padding: 0 0 8px 41px; }
@@ -110,7 +114,7 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 .subtask { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 8px 12px; }
 .subtask.sub-failed { border-color: var(--bad); }
 .subtask.sub-running { border-color: var(--accent); }
-.subtask summary { display: flex; align-items: center; gap: 10px; color: var(--text); list-style-position: inside; }
+.subtask summary { display: flex; align-items: center; gap: 10px; color: var(--text); }
 .subtask-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subtask summary code { background: var(--raised); padding: 1px 6px; border-radius: var(--r-sm); font-size: 0.75rem; }
 .subtask-status { margin-left: auto; font-size: 0.75rem; color: var(--muted); }

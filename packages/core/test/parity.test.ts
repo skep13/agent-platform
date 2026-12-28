@@ -52,6 +52,15 @@ describe("web_search", () => {
     expect(r.output).toContain("https://example.org/a");
   });
 
+  it("says when DuckDuckGo refuses, instead of finding nothing", async () => {
+    const robot = (async () => new Response('<div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div>', { status: 202 })) as unknown as typeof fetch;
+    const refused = await createSearchTool(robot, undefined).run({ query: "annex" }, ctx(async () => true));
+    expect(refused).toMatchObject({ ok: false });
+    expect(refused.output).toContain("nothing was searched");
+    const none = (async () => new Response("<p>No results.</p>")) as unknown as typeof fetch;
+    expect((await createSearchTool(none, undefined).run({ query: "annex" }, ctx(async () => true))).ok).toBe(true);
+  });
+
   it("does nothing without an owner's yes", async () => {
     let fetched = false;
     const fetchFn = (async () => ((fetched = true), new Response(ddg))) as unknown as typeof fetch;

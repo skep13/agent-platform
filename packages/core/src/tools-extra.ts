@@ -282,6 +282,7 @@ export const READ_ONLY = new Set(["list_files", "read_file", "search_text", "fin
 // ---- web_search ----------------------------------------------------------------------------
 
 const SEARCH_RESULTS = 8;
+const SEARCH_BLOCKED = "DuckDuckGo wants to know if a person is searching, so nothing was searched. That isn't the same as no results, and other words won't help. Use web_fetch on a page you know, and tell the owner: searches work again later, or with their own SearXNG server (ANNEX_SEARCH_URL).";
 
 export interface SearchHit {
   title: string;
@@ -351,7 +352,9 @@ export function createSearchTool(fetchFn: typeof fetch = fetch, searxUrl = proce
             body: new URLSearchParams({ q: query }).toString(),
           });
           if (!r.ok) return fail(`DuckDuckGo answered ${r.status}.`);
-          hits = parseDuckDuckGo((await r.text()).slice(0, FETCH_BYTES));
+          const page = (await r.text()).slice(0, FETCH_BYTES);
+          hits = parseDuckDuckGo(page);
+          if (!hits.length && (r.status === 202 || /anomaly-modal|challenge-form/.test(page))) return fail(SEARCH_BLOCKED);
         }
       } catch (e) {
         return fail(`The search failed: ${e instanceof Error ? e.message : String(e)}`);

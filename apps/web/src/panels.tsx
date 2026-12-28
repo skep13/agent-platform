@@ -1,3 +1,4 @@
+import type { Summary } from "./chat-lib";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { call, Diff } from "./chat-lib";
 import { lineChanges } from "./line-changes";
@@ -163,16 +164,40 @@ interface Schedule {
   next: string;
   telegram: boolean;
   access?: Access;
-  lastChat?: string;
   lastError?: string;
 }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** By its id, or by name: a job made again keeps its earlier results. */
+const isRunOf = (r: Summary, s: Schedule) => r.job === s.id || r.title === s.name;
 const when = (s: Schedule) => (s.every === "hook" ? "When its webhook is called" : s.every === "minutes" ? `Every ${s.minutes} minutes` : s.every === "daily" ? `Daily at ${s.time}` : `${DAYS[s.day ?? 0]}s at ${s.time}`);
 
-export function Schedules({ fail, show }: Props & { show: (chat: string) => void }) {
+const RUNS_SHOWN = 5;
+
+/** What a job came up with, newest first. */
+function Runs({ runs, current, show, remove }: { runs: Summary[]; current?: string; show: (chat: string) => void; remove: (run: Summary) => Promise<void> }) {
+  const [all, setAll] = useState(false);
+  if (!runs.length) return <p className="dim">No results yet.</p>;
+  return (
+    <ul className="runs">
+      {(all ? runs : runs.slice(0, RUNS_SHOWN)).map((r) => (
+        <li key={r.id} className={r.id === current ? "tc-on" : ""}>
+          <button onClick={() => show(r.id)}>
+            {r.status === "idle" ? <Icon name="file" size={14} /> : <span className="tool-dot tc-live" title="Working" />}
+            {new Date(r.created).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+          </button>
+          <button onClick={() => void remove(r)} aria-label="Delete this result"><Icon name="close" size={13} /></button>
+        </li>
+      ))}
+      {runs.length > RUNS_SHOWN && <li><button onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${runs.length}`}</button></li>}
+    </ul>
+  );
+}
+
+export function Schedules({ fail, show, runs, current, remove }: Props & { show: (chat: string) => void; runs: Summary[]; current?: string; remove: (run: Summary) => Promise<void> }) {
   const [data, load] = useLoaded<{ schedules: Schedule[] }>("/api/schedules", fail);
   const [form, setForm] = useState({ name: "", prompt: "", every: "daily", time: "09:00", day: 1, minutes: 60, telegram: false, access: "read" as Access, search: false, sites: "" });
   const [started, setStarted] = useState("");
+  const others = runs.filter((r) => !data?.schedules.some((s) => isRunOf(r, s)));
   const set = (p: Partial<typeof form>) => setForm({ ...form, ...p });
   const add = (e: FormEvent) => {
     e.preventDefault();
@@ -182,7 +207,7 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
   };
   return (
     <>
-      <p className="dim">The agent runs these by itself on the shared folder, with the access you give each one. Before a job that can edit, the folder is backed up. Each result is saved as a chat.</p>
+      <p className="dim">The agent runs these by itself on the shared folder, with the access you give each one. Before a job that can edit, the folder is backed up. Results stay here, apart from your chats.</p>
       {data?.schedules.map((s) => (
         <div key={s.id} className="card">
           <b>{s.name}</b>
@@ -194,14 +219,20 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
             </p>
           )}
           {s.lastError && <p className="notice">{s.lastError}</p>}
+          <Runs runs={runs.filter((r) => isRunOf(r, s))} current={current} show={show} remove={remove} />
           <div className="actions">
             <button onClick={() => call(`/api/schedules/${s.id}/run`, {}).then(() => setStarted(s.id), fail)}>{started === s.id ? "Started" : "Run now"}</button>
             <button onClick={() => (!s.hook || confirm("Make a new webhook address? The old one stops working.")) && void call(`/api/schedules/${s.id}/hook`, {}).then(load, fail)}>{s.hook ? "New webhook address" : "Add a webhook"}</button>
-            {s.lastChat && <button onClick={() => show(s.lastChat!)}>Last result</button>}
             <button className="danger" onClick={() => confirm(`Delete "${s.name}"?`) && void call(`/api/schedules/${s.id}`, undefined, "DELETE").then(load, fail)}>Delete</button>
           </div>
         </div>
       ))}
+      {data && others.length > 0 && (
+        <div className="card">
+          <b>From jobs you deleted</b>
+          <Runs runs={others} current={current} show={show} remove={remove} />
+        </div>
+      )}
       <button onClick={() => void load()}>Refresh</button>
       <form className="card" onSubmit={add}>
         <b>New job</b>
@@ -358,7 +389,7 @@ export function SkillsStore({ fail }: Props) {
     const url = `/api/store/${encodeURIComponent(e.name)}`;
     return (
       <>
-        <button onClick={() => setDetail(null)}>← Back to the store</button>
+        <button onClick={() => setDetail(null)}><Icon name="left" size={13} /> Back to the store</button>
         <div className="card">
           <b>{e.name}</b>
           <p className="dim">{e.description}</p>
@@ -470,7 +501,7 @@ export function DiscordSetup({ fail }: Props) {
   };
   return (
     <>
-      <p className="dim">Message the bot to talk to the agent. Jobs that ask first send you a direct message; react ✅ or ❌ within 15 minutes. Results can be sent here too.</p>
+      <p className="dim">Message the bot to talk to the agent. Jobs that ask first send you a direct message; react with a tick or a cross within 15 minutes. Results can be sent here too.</p>
       {s.error && <p className="notice">{s.error}</p>}
       {s.configured ? (
         <>
@@ -486,7 +517,7 @@ export function DiscordSetup({ fail }: Props) {
           <ol>
             <li>At discord.com/developers, make a New Application, open Bot and copy its token.</li>
             <li>Under OAuth2, make an invite link with the <code>bot</code> scope and add the bot to a server you are in.</li>
-            <li>In Discord, turn on Settings → Advanced → Developer Mode, right-click your name and Copy User ID.</li>
+            <li>In Discord, turn on Settings, then Advanced, then Developer Mode, right-click your name and Copy User ID.</li>
           </ol>
           <input className="field" type="password" required value={token} onChange={(e) => setToken(e.target.value)} placeholder="Bot token" aria-label="Bot token" />
           <input className="field" required inputMode="numeric" value={user} onChange={(e) => setUser(e.target.value)} placeholder="Your user ID" aria-label="Your user ID" />

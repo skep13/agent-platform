@@ -1,3 +1,4 @@
+import { Icon } from "./tool-look";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 /** A small button under the message box that opens a list above it. `close` puts the list away. */
@@ -40,7 +41,7 @@ export function Choice({ on, title, hint, choose }: { on?: boolean; title: strin
     <button type="button" className="choice" {...(on === undefined ? {} : { "aria-pressed": on })} onClick={choose}>
       <span>{title}</span>
       {hint && <small>{hint}</small>}
-      <i aria-hidden="true">{on ? "✓" : ""}</i>
+      <i aria-hidden="true">{on && <Icon name="check" size={13} />}</i>
     </button>
   );
 }

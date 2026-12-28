@@ -1,3 +1,4 @@
+import { Icon } from "./tool-look";
 import { useEffect, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -114,7 +115,7 @@ export function PreviewPane({ previews, current, pick }: { previews: Preview[]; 
         ) : (
           <strong title={preview.from}>{preview.title}</strong>
         )}
-        {!preview.offline && <a className="preview-open" href={previewUrl(preview)} {...outside}>Open ↗</a>}
+        {!preview.offline && <a className="preview-open" href={previewUrl(preview)} {...outside}>Open <Icon name="out" size={12} /></a>}
       </div>
       <div className="preview-body">
         {view === "frame" && (

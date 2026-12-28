@@ -105,6 +105,22 @@ describe("a scheduled job", () => {
     expect(seen[0]).toContain("read_file");
     expect(seen[0]).not.toContain("remember");
     expect(seen[0]).not.toContain("run_command");
+
+    // The app lists a run under its job, not among the chats, and says so after a restart too.
+    const own = await chats.create({ repo: folder, anyFolder: true, mode: "plan", title: "my own" });
+    const listed = (from: ChatService) => Object.fromEntries(from.list().map((c) => [c.title, c.job]));
+    expect(listed(chats)).toEqual({ check: job.id, "my own": undefined });
+    const file = join(home, "sessions", `${done.lastChat!}.json`);
+    const restarted = () => new ChatService({ registry: reg, turn, home, sandboxDir: join(home, "s"), repos: () => [], resolveRepo: () => null });
+    expect(listed(restarted())["check"]).toBe(job.id);
+    // Runs saved before 0.2.2 have an emoji in the title and no job.
+    const { job: _job, ...older } = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    for (const mark of ["\u23f0", "\u{1fa9d}"]) {
+      writeFileSync(file, JSON.stringify({ ...older, title: `${mark} check` }));
+      expect(listed(restarted())["check"]).toBe("");
+      expect((await restarted().get(done.lastChat!)).chat).toMatchObject({ title: "check", job: "" });
+    }
+    await chats.remove(own.id);
   });
 });
 
