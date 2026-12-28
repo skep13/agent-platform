@@ -33,6 +33,7 @@ change between versions. Newest first.
 - **Sixteen new skills in the store.** Six for design and web pages: deciding on a look, Tailwind CSS (versions 3 and 4), components, layout on every
   screen, accessibility and design review. Ten for everyday work: using a computer by its screen, using websites, research, finding the cause of a bug,
   sums and data, tidying files, pull requests, other machines, tests and plain writing. Accept the ones you want in the **Skills store**, then install them.
+- **Local models open skills more often.** Oriel now tells a model to load the skill that fits before it starts, not only that it can.
 
 ## 0.2.1 · 2026-12-27
 
