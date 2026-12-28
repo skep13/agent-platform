@@ -399,6 +399,8 @@ describe("what sends", () => {
     let decide = () => undefined as void;
     const { raw, made } = await gate({ ...outside, digestAllowed: (one) => new Promise((done) => (decide = () => done(one.digest))) });
     await raw(`POST http://shop.example:${shop.port}/ HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx`, 200);
+    const { sockets } = made as unknown as { sockets: Set<Socket> };
+    await vi.waitFor(() => expect(sockets.size, "the gate noticed that it hung up").toBe(0));
     decide();
     await new Promise((done) => setTimeout(done, 200));
     expect(shop.asked).toEqual([]);

@@ -1,15 +1,18 @@
-import { ToolRow, type Line } from "./chat-lib";
+import { useEffect, useRef } from "react";
+import { Answer, ToolRow, type Line } from "./chat-lib";
 import { plainArg, toolLook } from "./tool-look";
 
 export type Step = Extract<Line, { kind: "tool" }>;
-type Block = { at: number; steps: Step[] } | { at: number; line: Exclude<Line, Step> };
+export type Thought = Extract<Line, { kind: "thinking" }>;
+type Doing = Step | Thought;
+type Block = { at: number; steps: Doing[] } | { at: number; line: Exclude<Line, Doing> };
 
-/** Puts steps that follow each other together, so a long job reads as a few sentences. */
+/** Puts steps that follow each other together, with the thinking between them, so a long job reads as a few sentences. */
 export function blocksOf(lines: Line[]): Block[] {
   const blocks: Block[] = [];
   lines.forEach((line, at) => {
     const last = blocks.at(-1);
-    if (line.kind !== "tool") blocks.push({ at, line });
+    if (line.kind !== "tool" && line.kind !== "thinking") blocks.push({ at, line });
     else if (last && "steps" in last) last.steps.push(line);
     else blocks.push({ at, steps: [line] });
   });
@@ -50,6 +53,32 @@ export function sumUp(steps: Step[]): string {
   return said && said[0]!.toUpperCase() + said.slice(1);
 }
 
+/** "12 seconds", "3 minutes". */
+const spell = (seconds: number): string => {
+  const [n, unit] = seconds < 90 ? [Math.max(1, seconds), "second"] : [Math.round(seconds / 60), "minute"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+};
+
+/** "Thought for 12 seconds, read 3 files": the one line that finished work folds into. */
+export function headline(doings: Doing[]): string {
+  const thoughts = doings.filter((d): d is Thought => d.kind === "thinking" && !d.running);
+  const seconds = thoughts.reduce((n, t) => n + (t.seconds ?? 0), 0);
+  const did = sumUp(doings.filter((d): d is Step => d.kind === "tool"));
+  if (!thoughts.length) return did;
+  const thought = `Thought${seconds ? ` for ${spell(seconds)}` : ""}`;
+  return did ? `${thought}, ${did[0]!.toLowerCase()}${did.slice(1)}` : thought;
+}
+
+/** Adds what just came to the thinking that is going on, or starts a new one. */
+export function thinkOn(lines: Line[], delta: string): Line[] {
+  const last = lines.at(-1);
+  return last?.kind === "thinking" && last.running ? [...lines.slice(0, -1), { ...last, text: last.text + delta }] : [...lines, { kind: "thinking", text: delta, running: true }];
+}
+
+/** The thinking is over. Without `seconds` it was cut off. */
+export const thoughtOver = (lines: Line[], seconds?: number): Line[] =>
+  lines.some((l) => l.kind === "thinking" && l.running) ? lines.map((l) => (l.kind === "thinking" && l.running ? { kind: "thinking", text: l.text, ...(seconds ? { seconds } : {}) } : l)) : lines;
+
 /** What it is doing this moment, for the line under the steps. */
 export function doingNow(lines: Line[]): string {
   const running = lines.findLast((l): l is Step => l.kind === "tool" && l.running === true);
@@ -58,16 +87,53 @@ export function doingNow(lines: Line[]): string {
   return last === "tool" ? "Deciding what to do next" : last === "agent" ? "Writing" : "Thinking";
 }
 
-export function Steps({ steps }: { steps: Step[] }) {
-  const row = (s: Step, i: number) => <ToolRow key={i} text={s.text} output={s.output} ok={s.ok} running={s.running} />;
-  if (steps.length === 1) return row(steps[0]!, 0);
+/** Thinking while it goes on: open, and kept at its newest line. */
+function LiveThought({ text }: { text: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // In braces: newer browsers return a promise from scrollTo, which React would call as a clean-up.
+    box.current?.scrollTo({ top: box.current.scrollHeight });
+  }, [text]);
   return (
-    <details className="steps">
+    <details className="steps thought" open>
       <summary>
-        <span className="steps-said">{sumUp(steps) || "Started"}</span>
-        <small>{steps.length} steps</small>
+        <span className="steps-said">Thinking it through</span>
       </summary>
-      {steps.map(row)}
+      <div ref={box} className="thought-text growing">
+        <Answer text={text} />
+      </div>
     </details>
+  );
+}
+
+const ThoughtText = ({ text }: { text: string }) => (
+  <div className="thought-text">
+    <Answer text={text} />
+  </div>
+);
+
+/** What it did and thought, folded into one line. The thinking that is going on stays open below. */
+export function Steps({ steps }: { steps: Doing[] }) {
+  const last = steps.at(-1);
+  const live = last?.kind === "thinking" && last.running ? last : undefined;
+  const past = live ? steps.slice(0, -1) : steps;
+  const only = past.length === 1 ? past[0]! : undefined;
+  const count = past.filter((s) => s.kind === "tool").length;
+  const row = (s: Doing, i: number) => (s.kind === "thinking" ? <ThoughtText key={i} text={s.text} /> : <ToolRow key={i} text={s.text} output={s.output} ok={s.ok} running={s.running} />);
+  return (
+    <>
+      {only?.kind === "tool"
+        ? row(only, 0)
+        : past.length > 0 && (
+            <details className="steps">
+              <summary>
+                <span className="steps-said">{headline(past) || "Started"}</span>
+                {count > 1 && <small>{count} steps</small>}
+              </summary>
+              {past.map(row)}
+            </details>
+          )}
+      {live && <LiveThought text={live.text} />}
+    </>
   );
 }

@@ -49,7 +49,7 @@ async function job(pages: Pages, steps: (at: (path: string) => string) => Turn[]
   const heard: TurnRequest[] = [];
   const replies = steps(at);
   const turn: TurnFn = async (request) => {
-    heard.push(structuredClone({ ...request, signal: undefined, onText: undefined, onUsage: undefined }));
+    heard.push(structuredClone({ ...request, signal: undefined, onText: undefined, onThinking: undefined, onUsage: undefined }));
     return replies.shift() ?? { content: "Done.", toolCalls: [] };
   };
   const registry = new Registry(normalizeConfig({ providers: [{ id: "home", baseUrl: "http://home.test/v1" }], models: { "home/coder": { roles: ["worker"], skills: ["code"], score: 0.9, vision: true } } }), async () => ["coder"]);

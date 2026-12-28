@@ -353,6 +353,11 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .steps-said { overflow-wrap: anywhere; min-width: 0; }
 .steps small { flex: none; margin-left: auto; font-size: 0.75rem; }
 .steps .tool { margin-left: 0; }
+.thought-text { margin: 4px 0 8px; padding-left: 14px; border-left: 2px solid var(--line); color: var(--dim); font-size: 0.875rem; }
+.thought-text.growing { max-height: 11rem; overflow: auto; }
+.thought-text .prose { margin: 0; padding: 0; border: 0; }
+.thought-text .prose > :first-child { margin-top: 0; }
+.thought-text .prose > :last-child { margin-bottom: 0; }
 
 /* Thin scroll bars, and the chat list's shows only while you are in the list. */
 .annex * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }

@@ -1862,6 +1862,9 @@ POST /api/chats/:id/messages
   `{ "state": "passed" | "failed" | "not_run" | "unknown", "command"? }`, from the commands that ran.
   `unknown` means something that may have changed the code ran after the check: `was` says how the check
   went and `after` names what ran.
+- `thinking` (`{ "delta" }`) is what the model says to itself before it answers or acts, where its server
+  sends that. `thought` (`{ "seconds" }`) ends it. In `messages` it is an entry with the role `thinking`,
+  its `text` and `seconds`, before the reply it led to. It is never sent back to a model.
 - When the model stops answering part way, the chat gets an `error` event and keeps the work done so far.
 
 ## Hand a chat off to a job

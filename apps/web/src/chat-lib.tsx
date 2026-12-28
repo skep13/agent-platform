@@ -33,7 +33,7 @@ export interface Summary {
 }
 export type Pull = { slug: string; number: number; url: string; ci: "passing" | "failing" | "pending" | "none"; state: "open" | "closed" | "merged"; failing: string[]; fixes: boolean };
 export type SideChat = { id: string; title: string; status: Summary["status"] };
-export type Line = { kind: "you" | "agent" | "note"; good?: boolean } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
+export type Line = { kind: "you" | "agent" | "note"; good?: boolean } & { text: string } | { kind: "thinking"; text: string; seconds?: number; running?: boolean } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
 export type Facts = { parts: string[]; isOpen: boolean };
 /** What is known to work about a chat's changes, in the core's own words. */
 export type Proof = { ask: boolean; lines: string[] };

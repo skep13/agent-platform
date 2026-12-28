@@ -76,7 +76,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   print(chat.branch ? `repo ${chat.repo}  branch ${chat.branch}` : `folder ${chat.repo}  (not a git repository, so read only${opts.coding ? ". Run git init there to let it edit" : ""})`);
   print(chat.branch ? "Type /help for commands. Your files are not changed until you /apply.\n" : "Type /help for commands.\n");
   if (view.messages.length) {
-    const last = view.messages.filter((m) => m.role !== "tool").slice(-2);
+    const last = view.messages.filter((m) => m.role !== "tool" && m.role !== "thinking").slice(-2);
     print(`Resumed "${chat.title}". Last messages:`);
     for (const m of last) print(`  ${m.role === "user" ? "you" : agent}: ${printable(m.text).split("\n")[0]!.slice(0, 120)}`);
     print("");

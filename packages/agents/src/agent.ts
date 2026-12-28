@@ -4,6 +4,7 @@ import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.
 import { CheckWatch, dropOldOutput, finishNudge, isContextOverflow, NEVER_STARTED, neverStarted, projectChecks, RepeatWatch, repeatNote, REPEATS_BEFORE_A_NOTE, REPEATS_BEFORE_STOPPING, resultLimit, retryWait, RETRY_WAITS_MS, type CheckReport } from "./harness.js";
 import { HIDDEN_SECRET, mentionsHiddenSecret } from "./mask.js";
 import { clip, describeCall, headTail, normalizeArgs, type Tool, type ToolResult } from "./tools.js";
+import { Thinking, withoutThoughts, type Thought } from "./thought.js";
 import { ToolsUnsupportedError, type AgentMessage, type Turn, type TurnFn } from "./turns.js";
 
 const WORTH_A_SUMMARY = 0.2;
@@ -74,6 +75,9 @@ export interface AgentOptions<Container = unknown> {
   history?: AgentMessage[];
   /** Streams the model's visible text as it arrives. */
   onText?: (delta: string) => void;
+  /** With `onText`: the model's thinking as it arrives, then what it came to. */
+  onThinking?: (delta: string) => void;
+  onThought?: (thought: Thought) => void;
   /** The model's context size in tokens. When the conversation nears it, older turns are summarised. */
   contextTokens?: number | (() => number);
   onCompact?: (before: number, after: number) => void;
@@ -334,10 +338,10 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
   const wrapUp = async (why: string, stopReason: StopReason): Promise<AgentResult> => {
     nudge(`${why} Do not call any more tools. In a few plain sentences say what is done, what is left, and what you would do next.`);
     try {
-      const reply = await opts.turn({ provider: opts.provider, model: opts.model, messages, ...(textMode ? {} : { tools: tools.map((t) => t.spec) }), ...(opts.onText ? { onText: opts.onText } : {}), signal: opts.signal, timeoutMs: 90_000 });
+      const reply = await opts.turn({ provider: opts.provider, model: opts.model, messages: withoutThoughts(messages), ...(textMode ? {} : { tools: tools.map((t) => t.spec) }), ...listeners(), signal: opts.signal, timeoutMs: 90_000 });
       const said = (parseTextAction(reply.content, tools)?.done ?? (parseTextAction(reply.content, tools) ? "" : reply.content)).trim();
       if (said) {
-        messages.push({ role: "assistant", content: said });
+        messages.push({ role: "assistant", content: said, ...thinking.all() });
         return done(said, stopReason);
       }
     } catch {
@@ -345,6 +349,14 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
     }
     messages.pop();
     return done(lastText || "Stopped without finishing.", stopReason);
+  };
+
+  let thinking = new Thinking();
+  /** Where a reply goes while it arrives. Its first word ends the thinking before it. */
+  const listeners = () => {
+    const now = (thinking = new Thinking(opts.onThinking, opts.onThought, hide));
+    const { onText } = opts;
+    return onText ? { onText: (d: string) => (now.end(), onText(d)), onThinking: (d: string) => now.hear(d) } : {};
   };
 
   let failures = 0;
@@ -361,15 +373,17 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
       reply = await opts.turn({
         provider: opts.provider,
         model: opts.model,
-        messages,
+        messages: withoutThoughts(messages),
         ...(textMode ? {} : { tools: tools.map((t) => t.spec) }),
-        ...(opts.onText ? { onText: opts.onText } : {}),
+        ...listeners(),
         ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
         ...(maxTokens !== undefined ? { maxTokens } : {}),
         signal: opts.signal,
       });
       failures = 0;
+      thinking.end();
     } catch (e) {
+      thinking.end();
       if (opts.signal?.aborted) return done(lastText, "stopped");
       if (e instanceof ToolsUnsupportedError && !textMode) {
         textMode = true;
@@ -403,7 +417,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
 
     if (reply.toolCalls.length) {
       cutParts = [];
-      messages.push({ role: "assistant", content: reply.content || null, toolCalls: reply.toolCalls });
+      messages.push({ role: "assistant", content: reply.content || null, toolCalls: reply.toolCalls, ...thinking.all() });
       let mostRepeated = 0;
       const pictures: ImageInput[] = [];
       for (const call of reply.toolCalls) {
@@ -434,7 +448,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
     if (action?.tool) {
       cutParts = [];
       const result = await runTool(action.tool, action.args);
-      messages.push({ role: "assistant", content: reply.content });
+      messages.push({ role: "assistant", content: reply.content, ...thinking.all() });
       messages.push({ role: "user", content: `Result of ${action.tool} (${result.ok ? "ok" : "error"}):\n${result.output}` });
       showPictures(result.images ?? []);
       if (result.repeated >= REPEATS_BEFORE_STOPPING) return wrapUp("You keep making the same call and getting the same result, so the work was stopped here.", "stuck");
@@ -446,7 +460,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
         nudges++;
         if (reply.content.trim()) {
           cutParts.push(reply.content);
-          messages.push({ role: "assistant", content: reply.content });
+          messages.push({ role: "assistant", content: reply.content, ...thinking.all() });
           nudge("Your reply reached the length limit. Carry on from exactly where it stopped, without repeating anything.");
         } else nudge("Your last reply was empty. Call a tool to carry on, or say in plain words what you did and what is left.");
         continue;
@@ -455,7 +469,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
     }
 
     // Plain text with no action, or an explicit "done": the model is finished, unless there is a reason to go on.
-    messages.push({ role: "assistant", content: reply.content });
+    messages.push({ role: "assistant", content: reply.content, ...thinking.all() });
     // What it says next is a new reply, so whoever watches the text arrive sees a gap between the two.
     const startNewReply = () => {
       if (reply.content.trim()) opts.onText?.("\n\n");
