@@ -27,6 +27,8 @@ const ALWAYS_ASK: readonly [RegExp, string][] = [
   [/\b(drop\s+(table|database|schema)|truncate\s+(table\s+)?\w|delete\s+from)\b/i, "It deletes data in a database."],
   [/(\.ssh\/(id_|[\w.-]*_ed25519|[\w.-]*_rsa)|\bowner-token\b|\/etc\/shadow\b|\bsecurity\s+(find|dump)-|\.aws\/credentials|\.netrc\b|\bauth\s+token\b)/i, "It reads a key or a password."],
   [/\b(authorized_keys|sudoers|crontab|launchctl|iptables|nft|ufw)\b|\bsystemctl\s+(\S+\s+)*(disable|mask|stop)\b/i, "It changes who gets in, or what keeps running."],
+  // Looking at a key's fingerprint, or at which machine is known, makes nothing.
+  [/\bssh-copy-id\b|\bssh-keygen\b(?![ \t]+-[lFB])|\bwg\s+gen(key|psk)\b|\bgpg2?\b.*\s--(quick-|full-)?gen(erate)?-key\b|\bage-keygen\b/, "It makes a key, or lets one in somewhere."],
 ];
 const MORE_THAT_ASKS: readonly [RegExp, string][] = [
   [/\bssh\b.*\b(rm|unlink|truncate|userdel|passwd)\s/i, "It deletes or changes something on another machine."],

@@ -17,9 +17,10 @@ describe("what Auto always asks about", () => {
     "git push --force origin main", "git push -f", "git push origin +main", "git push origin :old", "git push --delete origin old", "git -C . push --force-with-lease",
     "gh repo delete a/b --yes", "gh api -X DELETE /repos/a/b", "gh auth token", "npm publish", "sudo ls", "git push \"--force\"", "git push origin '+main'", "\"sudo\" ls", "ssh lab1 'reboot'", "ssh lab1 \"rm -rf /srv/data\"", "ssh lab1 'zfs destroy tank/a'",
     "rm -rf /Users/me/work", "rm -r ../other", "rm -rf ~/x", "cat /Users/me/.ssh/id_ed25519", "dd if=/dev/zero of=/dev/sda", "psql -c 'DROP TABLE users'", "ssh lab1 'pct destroy 110'", "docker volume rm data", "ssh h 'rm -f /srv/a'", "ssh h 'find /srv -delete'", "find / -delete", "docker compose down -v", "rsync -a --delete a/ h:/b/", "gh pr merge 3 --admin", "ssh h 'apt remove x'",
+    "ssh-keygen -t ed25519 -f key2", "ssh-keygen", "sh -c 'ssh-keygen -q -N \"\" -f ~/.ssh/new'", "ssh h 'ssh-keygen -t ed25519'", "ssh-copy-id me@h", "gpg --quick-generate-key a", "gpg --full-gen-key", "wg genkey", "ssh-keygen -f a && ls -l",
   ])("%s", (command) => expect(mustAsk(command)).toBeTruthy());
 
-  it.each(["git push -u origin HEAD", "git push origin my-fix", "gh pr create --title a --body b", "gh pr merge 12 --merge", "gh pr checks", "ssh -o BatchMode=yes lab1 'uptime'", "rm -rf node_modules", "npm install", "ssh lab1 'systemctl status nginx'", "git commit -m 'Fix the delete button'", "find . -name x -delete", "docker compose down", "rsync -a a/ h:/b/", "ssh h 'df -h'", "ssh h 'apt list'"])("not %s", (command) => expect(mustAsk(command)).toBeNull());
+  it.each(["git push -u origin HEAD", "git push origin my-fix", "gh pr create --title a --body b", "gh pr merge 12 --merge", "gh pr checks", "ssh -o BatchMode=yes lab1 'uptime'", "rm -rf node_modules", "npm install", "ssh lab1 'systemctl status nginx'", "git commit -m 'Fix the delete button'", "find . -name x -delete", "docker compose down", "rsync -a a/ h:/b/", "ssh h 'df -h'", "ssh h 'apt list'", "ssh-keygen -lf key.pub", "ssh-keygen -F lab1"])("not %s", (command) => expect(mustAsk(command)).toBeNull());
 });
 
 describe("the safety check", () => {
