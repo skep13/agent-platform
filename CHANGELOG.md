@@ -27,6 +27,7 @@ change between versions. Newest first.
 - **Scheduled jobs have a place of their own.** They are in the side bar, each with its results under it. What a job did no longer fills your chat
   list, and earlier results have moved there too.
 - **Drawn icons everywhere.** The app no longer uses emoji or text symbols as icons, so it looks the same on every computer.
+- **New keys need your yes.** Auto now always asks you before it makes a key, such as with `ssh-keygen`, or lets one in with `ssh-copy-id`.
 - **Web search says when it was refused.** DuckDuckGo sometimes blocks searches it thinks a robot made. Oriel took that for "no results", and now
   tells you.
 - **A late yes no longer ends the answer.** The time Oriel waits for you to allow something used to count towards its time limit, so it could stop
