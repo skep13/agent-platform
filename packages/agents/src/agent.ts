@@ -221,6 +221,18 @@ export function parseArgs(raw: string): { args: Record<string, unknown> } | { er
 export async function runAgent<Container = unknown>(opts: AgentOptions<Container>): Promise<AgentResult> {
   const maxTurns = opts.maxTurns ?? DEFAULT_MAX_TURNS;
   let deadline = Date.now() + (opts.maxMillis ?? DEFAULT_MAX_MILLIS);
+  // Time spent waiting for a yes is not the work's, so a late answer does not end the turn.
+  let asking = 0;
+  let askedAt = 0;
+  const { approve: ask } = opts;
+  const approve: AgentOptions["approve"] = ask && (async (request) => {
+    if (asking++ === 0) askedAt = Date.now();
+    try {
+      return await ask(request);
+    } finally {
+      if (--asking === 0) deadline += Date.now() - askedAt;
+    }
+  });
   const policy = opts.policy ?? DEFAULT_COMMAND_POLICY;
   const commandTimeoutMs = opts.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
   const base = opts.system ?? AGENT_SYSTEM;
@@ -317,7 +329,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
     try {
       if (!tool) throw new Error(`There is no tool called "${name}". Tools: ${tools.map((t) => t.spec.name).join(", ")}.`);
       if (mentionsHiddenSecret(args)) throw new Error(`${HIDDEN_SECRET} stands for a secret you were not shown, so it cannot be used or written. Leave the secret where it is and use edit_file on the lines around it.`);
-      result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs, approve: opts.approve, jail: opts.jail, container: opts.container, ...(opts.hide ? { hide } : {}) });
+      result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs, approve, jail: opts.jail, container: opts.container, ...(opts.hide ? { hide } : {}) });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const takes = tool ? Object.keys((tool.spec.parameters.properties as Record<string, unknown> | undefined) ?? {}).join(", ") : null;
